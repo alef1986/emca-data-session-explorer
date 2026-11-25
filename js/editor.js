@@ -9,9 +9,10 @@ import Collaboration from 'https://esm.sh/@tiptap/extension-collaboration@2.2.4?
 import CollaborationCursor from 'https://esm.sh/@tiptap/extension-collaboration-cursor@2.2.4?deps=yjs@13.6.18';
 import TextAlign from 'https://esm.sh/@tiptap/extension-text-align@2.2.4';
 import Underline from 'https://esm.sh/@tiptap/extension-underline@2.2.4';
-import { Plugin } from 'https://esm.sh/@tiptap/pm@2.2.4/state';
+import { Plugin, PluginKey } from 'https://esm.sh/@tiptap/pm@2.2.4/state';
+import { Decoration, DecorationSet } from 'https://esm.sh/@tiptap/pm@2.2.4/view';
 
-export { Editor, StarterKit, Collaboration, CollaborationCursor, TextAlign, Underline, Plugin, Mark, Extension, mergeAttributes };
+export { Editor, StarterKit, Collaboration, CollaborationCursor, TextAlign, Underline, Plugin, PluginKey, Decoration, DecorationSet, Mark, Extension, mergeAttributes };
 
 export const TimecodeMark = Mark.create({
     name: 'timecode',
@@ -169,6 +170,143 @@ export const createReadOnlyTextLock = (options = {}) => {
 };
 
 
+export const ACTIVE_SEGMENT_PLUGIN_KEY = new PluginKey('activeSegmentHighlight');
+
+const buildActiveSegmentDecorations = (doc, time) => {
+    if (!doc || time == null || isNaN(time)) {
+        return { activeRange: null, decorations: DecorationSet.empty };
+    }
+
+    let targetStart = null;
+    let targetEnd = null;
+
+    doc.descendants((node) => {
+        if (targetStart !== null) return false;
+        if (!node.isText || !node.marks || node.marks.length === 0) return;
+        const tc = node.marks.find(m => m.type.name === 'timecode');
+        if (!tc || tc.attrs?.start == null) return;
+
+        const s = parseFloat(tc.attrs.start);
+        if (isNaN(s)) return;
+        const rawEnd = tc.attrs?.end != null ? parseFloat(tc.attrs.end) : NaN;
+        const safeEnd = (!isNaN(rawEnd) && rawEnd > s) ? rawEnd : s + 0.35;
+
+        if (time >= s && time <= safeEnd) {
+            targetStart = s;
+            targetEnd = safeEnd;
+            return false;
+        }
+    });
+
+    if (targetStart === null) {
+        return { activeRange: null, decorations: DecorationSet.empty };
+    }
+
+    const decos = [];
+    doc.descendants((node, pos) => {
+        if (!node.isText || !node.marks || node.marks.length === 0) return;
+        const tc = node.marks.find(m => m.type.name === 'timecode');
+        if (!tc || tc.attrs?.start == null) return;
+
+        const s = parseFloat(tc.attrs.start);
+        if (isNaN(s)) return;
+        const rawEnd = tc.attrs?.end != null ? parseFloat(tc.attrs.end) : NaN;
+        const safeEnd = (!isNaN(rawEnd) && rawEnd > s) ? rawEnd : s + 0.35;
+
+        if (s === targetStart && safeEnd === targetEnd) {
+            decos.push(
+                Decoration.inline(pos, pos + node.nodeSize, {
+                    class: 'active-segment-highlight'
+                })
+            );
+        }
+    });
+
+    return {
+        activeRange: { start: targetStart, end: targetEnd },
+        decorations: decos.length > 0 ? DecorationSet.create(doc, decos) : DecorationSet.empty
+    };
+};
+
+export const ActiveSegmentHighlight = Extension.create({
+    name: 'activeSegmentHighlight',
+    addProseMirrorPlugins() {
+        return [
+            new Plugin({
+                key: ACTIVE_SEGMENT_PLUGIN_KEY,
+                state: {
+                    init() {
+                        return {
+                            enabled: false,
+                            time: null,
+                            activeRange: null,
+                            decorations: DecorationSet.empty
+                        };
+                    },
+                    apply(tr, prevState, _oldEditorState, newEditorState) {
+                        const meta = tr.getMeta(ACTIVE_SEGMENT_PLUGIN_KEY);
+                        const enabled = meta ? Boolean(meta.enabled) : prevState.enabled;
+                        const time = meta ? meta.time : prevState.time;
+
+                        if (!enabled || time == null || isNaN(time)) {
+                            if (!prevState.enabled && prevState.activeRange === null) {
+                                return prevState;
+                            }
+                            return {
+                                enabled: false,
+                                time: null,
+                                activeRange: null,
+                                decorations: DecorationSet.empty
+                            };
+                        }
+
+                        if (
+                            !tr.docChanged &&
+                            prevState.enabled &&
+                            prevState.activeRange &&
+                            time >= prevState.activeRange.start &&
+                            time <= prevState.activeRange.end
+                        ) {
+                            return {
+                                ...prevState,
+                                time
+                            };
+                        }
+
+                        if (!meta && !tr.docChanged) {
+                            return prevState;
+                        }
+
+                        const { activeRange, decorations } = buildActiveSegmentDecorations(newEditorState.doc, time);
+                        return {
+                            enabled,
+                            time,
+                            activeRange,
+                            decorations
+                        };
+                    }
+                },
+                props: {
+                    decorations(state) {
+                        return ACTIVE_SEGMENT_PLUGIN_KEY.getState(state)?.decorations || DecorationSet.empty;
+                    }
+                }
+            })
+        ];
+    }
+});
+
+export const setEditorActiveSegmentTime = (editor, time, enabled = true) => {
+    if (!editor || !editor.view || editor.isDestroyed) return null;
+    const tr = editor.state.tr.setMeta(ACTIVE_SEGMENT_PLUGIN_KEY, {
+        enabled: Boolean(enabled),
+        time: enabled ? time : null
+    });
+    editor.view.dispatch(tr);
+    return ACTIVE_SEGMENT_PLUGIN_KEY.getState(editor.state)?.activeRange || null;
+};
+
+
 export const createEditor = ({
     element,
     ydoc,
@@ -189,6 +327,7 @@ export const createEditor = ({
         TimecodeMark,
         CommentMark,
         TextColorMark,
+        ActiveSegmentHighlight,
         createReadOnlyTextLock({ isEditingEnabled, isInternalFormatting }),
         TextAlign.configure({ types: ['heading', 'paragraph'] }),
         Collaboration.configure({ document: ydoc, field: 'emca-transcript' })

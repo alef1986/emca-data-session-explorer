@@ -8,13 +8,13 @@ import {
 import {
     parseTranscriptContent, loadTranscriptIntoEditor
 } from './js/parsers.js';
-import { createEditor } from './js/editor.js';
+import { createEditor, setEditorActiveSegmentTime } from './js/editor.js';
 import { exportJson as exportJsonFile, exportWord as exportWordFile } from './js/exporter.js';
 import {
     PUBLIC_SIGNALING_SERVERS, getPeersList, startSessionWorkflow, setupSessionMaps
 } from './js/network.js';
 import {
-    clearSegmentHighlight, updateActiveSegmentHighlight, createSpectrogramPlugin,
+    createSpectrogramPlugin,
     computeFrequencyLabels, getWaveScrollContainer, togglePiP as playerTogglePiP,
     createPlayer, createWaveInteraction
 } from './js/player.js';
@@ -183,7 +183,7 @@ createApp({
         let currentActiveSegmentRange = null;
 
         const clearHighlightActiveSegment = () => {
-            if (editorRef.value) clearSegmentHighlight(editorRef.value);
+            if (editor) setEditorActiveSegmentTime(editor, null, false);
             currentActiveSegmentRange = null;
         };
 
@@ -192,8 +192,26 @@ createApp({
                 if (currentActiveSegmentRange !== null) clearHighlightActiveSegment();
                 return;
             }
-            if (!editorRef.value) return;
-            currentActiveSegmentRange = updateActiveSegmentHighlight(editorRef.value, time, currentActiveSegmentRange);
+            if (!editor) return;
+            const prevStart = currentActiveSegmentRange?.start ?? null;
+            const nextRange = setEditorActiveSegmentTime(editor, time, true);
+            currentActiveSegmentRange = nextRange;
+
+            if (nextRange && nextRange.start !== prevStart) {
+                requestAnimationFrame(() => {
+                    if (!editorRef.value) return;
+                    const firstMatchingEl = editorRef.value.querySelector('.active-segment-highlight');
+                    if (!firstMatchingEl) return;
+                    const container = editorRef.value.closest('.overflow-y-auto');
+                    if (container) {
+                        const elRect = firstMatchingEl.getBoundingClientRect();
+                        const cRect = container.getBoundingClientRect();
+                        if (elRect.top < cRect.top || elRect.bottom > cRect.bottom) {
+                            firstMatchingEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                        }
+                    }
+                });
+            }
         };
 
         watch(highlightActiveSegment, (newVal) => {
@@ -311,7 +329,6 @@ createApp({
                 onSelectionUpdate: () => updateFormattingState(),
                 onTransaction: () => {
                     updateFormattingState();
-                    if (highlightActiveSegment.value) updateSegmentHighlight(currentTime.value);
                 },
                 onTimecodeClick: (startTime) => {
                     if (seekOnClick.value && editor.state.selection.empty) jumpTo(startTime);
@@ -1064,4 +1081,3 @@ createApp({
         };
     }
 }).mount('#app');
-
