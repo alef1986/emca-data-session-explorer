@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-30
+### Added
+- **Media playback speed control (`0.5x` – `2x`):** added a compact `− / selector / +` speed control next to Play/Stop supporting slow-down (`0.5x`, `0.75x`) and speed-up (`1.25x`, `1.5x`, `1.75x`, `2x`) with pitch preservation (`preservesPitch: true`) for both audio and video playback.
+
 ## [1.3.0] - 2026-11-30
 ### Added
 - **Deterministic per-author comment colours:** each participant automatically receives a consistent colour (derived from a hash of their name) across live P2P cursors, inline transcript comment highlights, comment cards, and offline merges.

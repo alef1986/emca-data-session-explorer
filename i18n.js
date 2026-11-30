@@ -175,7 +175,11 @@ export const dictionary = {
         filter_all_authors: 'Все',
         minimap_title: 'Карта комментариев',
         no_comments_for_author: 'Нет комментариев от выбранного автора',
-        version_changelog_hint: 'История изменений и релизы на GitHub'
+        version_changelog_hint: 'История изменений и релизы на GitHub',
+        playback_speed: 'Скорость воспроизведения',
+        playback_speed_slower: 'Замедлить воспроизведение',
+        playback_speed_faster: 'Ускорить воспроизведение',
+        playback_speed_reset: 'Сбросить скорость (1x)'
     },
     en: {
         start_subtitle: 'Select session mode',
@@ -353,7 +357,11 @@ export const dictionary = {
         filter_all_authors: 'All',
         minimap_title: 'Comments minimap',
         no_comments_for_author: 'No comments by this author',
-        version_changelog_hint: 'View changelog & releases on GitHub'
+        version_changelog_hint: 'View changelog & releases on GitHub',
+        playback_speed: 'Playback speed',
+        playback_speed_slower: 'Decrease playback speed',
+        playback_speed_faster: 'Increase playback speed',
+        playback_speed_reset: 'Reset speed (1x)'
     }
 };
 

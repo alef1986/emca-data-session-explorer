@@ -3,7 +3,7 @@
  * Zero internal dependencies.
  */
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.4.0';
 
 export const AUTHOR_COLOR_PALETTE = [
     { name: 'amber',   hex: '#d97706', bg: 'rgba(251, 191, 36, 0.28)', activeBg: 'rgba(251, 191, 36, 0.65)', softBg: '#fffbeb', text: '#92400e' },

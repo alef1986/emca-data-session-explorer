@@ -572,6 +572,38 @@
                             {{ isPlaying ? t('stop') : t('play') }}
                         </button>
 
+                        <!-- УПРАВЛЕНИЕ СКОРОСТЬЮ ВОСПРОИЗВЕДЕНИЯ (0.5x – 2x) -->
+                        <div
+                            class="flex items-center rounded-lg border text-xs font-mono transition-colors shadow-2xs overflow-hidden"
+                            :class="playbackRate !== 1 ? 'border-amber-400 bg-amber-50 text-amber-900' : 'border-gray-300 bg-white text-gray-700'"
+                            :title="t('playback_speed')"
+                        >
+                            <button
+                                type="button"
+                                @click="stepPlaybackRate(-1)"
+                                :disabled="playbackRate <= playbackRateOptions[0]"
+                                class="px-2 py-1.5 font-bold hover:bg-gray-100 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                :title="t('playback_speed_slower')"
+                            >−</button>
+                            <select
+                                v-model.number="playbackRate"
+                                @dblclick="resetPlaybackRate"
+                                class="bg-transparent py-1.5 px-1 text-center font-semibold focus:outline-none cursor-pointer"
+                                :title="t('playback_speed')"
+                            >
+                                <option v-for="rate in playbackRateOptions" :key="rate" :value="rate">
+                                    {{ rate }}x
+                                </option>
+                            </select>
+                            <button
+                                type="button"
+                                @click="stepPlaybackRate(1)"
+                                :disabled="playbackRate >= playbackRateOptions[playbackRateOptions.length - 1]"
+                                class="px-2 py-1.5 font-bold hover:bg-gray-100 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                :title="t('playback_speed_faster')"
+                            >+</button>
+                        </div>
+
                         <!-- КНОПКА ПОКАЗАТЬ/СКРЫТЬ ВИДЕО -->
                         <button 
                             @click="isVideoMode && (showVideo = !showVideo)" 

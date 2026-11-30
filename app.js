@@ -175,6 +175,8 @@ createApp({
         const currentTime = ref(0);
         const isPlaying = ref(false);
         const isAudioReady = ref(false);
+        const playbackRateOptions = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+        const playbackRate = ref(1);
         const zoomLevel = ref(10);
         const zoomStep = 25;
 
@@ -863,7 +865,12 @@ createApp({
                 audioUrl: audioUrl.value,
                 autoCenter: autoScroll.value,
                 isVideo: isVideoMode.value,
-                onReady: () => { isAudioReady.value = true; },
+                onReady: (instance) => {
+                    isAudioReady.value = true;
+                    if (instance && playbackRate.value !== 1) {
+                        instance.setPlaybackRate(Number(playbackRate.value), true);
+                    }
+                },
                 onPlay: () => { isPlaying.value = true; },
                 onPause: () => { isPlaying.value = false; },
                 onTimeUpdate: (time) => { currentTime.value = time; },
@@ -920,6 +927,31 @@ createApp({
                 ws.play();
             }
         };
+
+        const applyPlaybackRate = (rate) => {
+            const safeRate = Number(rate) || 1;
+            playbackRate.value = safeRate;
+            if (ws) {
+                ws.setPlaybackRate(safeRate, true);
+            }
+        };
+
+        const stepPlaybackRate = (direction) => {
+            const currentIdx = playbackRateOptions.indexOf(Number(playbackRate.value));
+            const baseIdx = currentIdx === -1 ? playbackRateOptions.indexOf(1) : currentIdx;
+            const nextIdx = Math.max(0, Math.min(playbackRateOptions.length - 1, baseIdx + direction));
+            applyPlaybackRate(playbackRateOptions[nextIdx]);
+        };
+
+        const resetPlaybackRate = () => {
+            applyPlaybackRate(1);
+        };
+
+        watch(playbackRate, (newRate) => {
+            if (ws) {
+                ws.setPlaybackRate(Number(newRate) || 1, true);
+            }
+        });
 
         const zoomIn = () => { zoomLevel.value = Math.min(500, Number(zoomLevel.value) + zoomStep); onZoom(); };
         const zoomOut = () => { zoomLevel.value = Math.max(10, Number(zoomLevel.value) - zoomStep); onZoom(); };
@@ -1212,7 +1244,8 @@ createApp({
             acceptChange, rejectChange, acceptAllChanges, rejectAllChanges, exitMergeMode, backToMergeFiles,
             saveMergedBaseline, filteredMergeChanges, mergeChangesSummary,
             appVersion, getAuthorColor, commentAuthorFilter, commentAuthorsList, filteredCommentsList,
-            transcriptScrollRef, minimapMarkers, jumpFromMinimap
+            transcriptScrollRef, minimapMarkers, jumpFromMinimap,
+            playbackRate, playbackRateOptions, applyPlaybackRate, stepPlaybackRate, resetPlaybackRate
         };
     }
 }).mount('#app');
