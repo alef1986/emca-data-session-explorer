@@ -101,3 +101,80 @@
     margin-left: -0.5rem;
     border-radius: 0 4px 4px 0;
 }
+
+/* Per-author comment coloring & persistent active comment highlight (DecorationSet) */
+.has-comment-decorations .emca-comment-mark {
+    background-color: transparent;
+    border-bottom: none;
+}
+
+.has-comment-decorations .emca-comment-mark:hover {
+    background-color: transparent;
+    border-bottom: none;
+}
+
+.ProseMirror .emca-comment-colored {
+    background-color: var(--comment-bg, rgba(254, 240, 138, 0.45));
+    border-bottom: 2px solid var(--comment-border, #eab308);
+    border-radius: 2px;
+    transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ProseMirror .emca-comment-colored:hover {
+    background-color: var(--comment-active-bg, rgba(254, 240, 138, 0.85));
+}
+
+.ProseMirror .emca-comment-active {
+    background-color: var(--comment-active-bg, rgba(251, 191, 36, 0.72)) !important;
+    border-bottom: 2px solid var(--comment-border, #d97706) !important;
+    box-shadow: 0 0 0 2px var(--comment-border, #d97706);
+    border-radius: 3px;
+}
+
+.ProseMirror .emca-comment-dimmed {
+    opacity: 0.35;
+    background-color: transparent !important;
+    border-bottom: 1.5px dashed var(--comment-border, #cbd5e1) !important;
+}
+
+/* Comment minimap strip along transcript scrollbar */
+.emca-minimap {
+    position: relative;
+    width: 14px;
+    flex-shrink: 0;
+    background-color: #f8fafc;
+    border-left: 1px solid #e2e8f0;
+    border-radius: 0 6px 6px 0;
+    user-select: none;
+}
+
+.emca-minimap-tick {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    height: 5px;
+    min-height: 4px;
+    border-radius: 2px;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    opacity: 0.85;
+    transition: transform 0.12s ease, opacity 0.12s ease, left 0.12s ease, right 0.12s ease;
+}
+
+.emca-minimap-tick:hover {
+    opacity: 1;
+    left: 0;
+    right: 0;
+    transform: scaleY(1.4);
+    z-index: 5;
+}
+
+.emca-minimap-tick-active {
+    opacity: 1;
+    left: 0;
+    right: 0;
+    height: 7px;
+    box-shadow: 0 0 0 1.5px #ffffff, 0 0 0 3px var(--tick-color, #d97706);
+    z-index: 10;
+}

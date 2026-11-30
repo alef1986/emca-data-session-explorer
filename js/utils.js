@@ -3,6 +3,32 @@
  * Zero internal dependencies.
  */
 
+export const APP_VERSION = '1.3.0';
+
+export const AUTHOR_COLOR_PALETTE = [
+    { name: 'amber',   hex: '#d97706', bg: 'rgba(251, 191, 36, 0.28)', activeBg: 'rgba(251, 191, 36, 0.65)', softBg: '#fffbeb', text: '#92400e' },
+    { name: 'blue',    hex: '#2563eb', bg: 'rgba(59, 130, 246, 0.20)', activeBg: 'rgba(59, 130, 246, 0.45)', softBg: '#eff6ff', text: '#1e40af' },
+    { name: 'emerald', hex: '#059669', bg: 'rgba(16, 185, 129, 0.22)', activeBg: 'rgba(16, 185, 129, 0.48)', softBg: '#ecfdf5', text: '#065f46' },
+    { name: 'purple',  hex: '#7c3aed', bg: 'rgba(139, 92, 246, 0.20)', activeBg: 'rgba(139, 92, 246, 0.45)', softBg: '#f5f3ff', text: '#5b21b6' },
+    { name: 'rose',    hex: '#e11d48', bg: 'rgba(244, 63, 94, 0.20)',  activeBg: 'rgba(244, 63, 94, 0.45)',  softBg: '#fff1f2', text: '#9f1239' },
+    { name: 'teal',    hex: '#0d9488', bg: 'rgba(20, 184, 166, 0.22)', activeBg: 'rgba(20, 184, 166, 0.48)', softBg: '#f0fdfa', text: '#115e59' },
+    { name: 'orange',  hex: '#ea580c', bg: 'rgba(249, 115, 22, 0.22)', activeBg: 'rgba(249, 115, 22, 0.48)', softBg: '#fff7ed', text: '#9a3412' },
+    { name: 'indigo',  hex: '#4f46e5', bg: 'rgba(99, 102, 241, 0.20)', activeBg: 'rgba(99, 102, 241, 0.45)', softBg: '#eef2ff', text: '#3730a3' },
+    { name: 'pink',    hex: '#db2777', bg: 'rgba(236, 72, 153, 0.20)', activeBg: 'rgba(236, 72, 153, 0.45)', softBg: '#fdf2f8', text: '#9d174d' },
+    { name: 'cyan',    hex: '#0891b2', bg: 'rgba(6, 182, 212, 0.22)',  activeBg: 'rgba(6, 182, 212, 0.48)',  softBg: '#ecfeff', text: '#155e75' }
+];
+
+export const getAuthorColor = (authorName) => {
+    const key = String(authorName || 'Anonymous').trim().toLowerCase();
+    let hash = 2166136261;
+    for (let i = 0; i < key.length; i++) {
+        hash ^= key.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+    const idx = (hash >>> 0) % AUTHOR_COLOR_PALETTE.length;
+    return AUTHOR_COLOR_PALETTE[idx];
+};
+
 export const escapeHtml = (str) => {
     if (str === null || str === undefined) return '';
     return String(str)

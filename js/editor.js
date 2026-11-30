@@ -11,6 +11,7 @@ import TextAlign from 'https://esm.sh/@tiptap/extension-text-align@2.2.4';
 import Underline from 'https://esm.sh/@tiptap/extension-underline@2.2.4';
 import { Plugin, PluginKey } from 'https://esm.sh/@tiptap/pm@2.2.4/state';
 import { Decoration, DecorationSet } from 'https://esm.sh/@tiptap/pm@2.2.4/view';
+import { getAuthorColor } from './utils.js';
 
 export { Editor, StarterKit, Collaboration, CollaborationCursor, TextAlign, Underline, Plugin, PluginKey, Decoration, DecorationSet, Mark, Extension, mergeAttributes };
 
@@ -307,6 +308,108 @@ export const setEditorActiveSegmentTime = (editor, time, enabled = true) => {
 };
 
 
+export const COMMENT_DECORATION_PLUGIN_KEY = new PluginKey('commentHighlightDecorator');
+
+const buildCommentDecorations = (doc, { activeCommentId = null, authorFilter = 'all', commentAuthors = {} } = {}) => {
+    if (!doc) return DecorationSet.empty;
+
+    const decos = [];
+    doc.descendants((node, pos) => {
+        if (!node.isText || !node.marks || node.marks.length === 0) return;
+        const commentMarks = node.marks.filter(m => m.type.name === 'comment' && m.attrs?.commentId);
+        if (commentMarks.length === 0) return;
+
+        let chosenMark = commentMarks[0];
+        if (activeCommentId) {
+            const activeMatch = commentMarks.find(m => m.attrs.commentId === activeCommentId);
+            if (activeMatch) chosenMark = activeMatch;
+        }
+        if ((!activeCommentId || chosenMark.attrs.commentId !== activeCommentId) && authorFilter && authorFilter !== 'all') {
+            const filterMatch = commentMarks.find(m => (commentAuthors[m.attrs.commentId] || 'Anonymous') === authorFilter);
+            if (filterMatch) chosenMark = filterMatch;
+        }
+
+        const cId = chosenMark.attrs.commentId;
+        const author = commentAuthors[cId] || 'Anonymous';
+        const palette = getAuthorColor(author);
+
+        const classes = ['emca-comment-colored'];
+        if (activeCommentId && cId === activeCommentId) {
+            classes.push('emca-comment-active');
+        } else if (authorFilter && authorFilter !== 'all' && author !== authorFilter) {
+            classes.push('emca-comment-dimmed');
+        }
+
+        decos.push(
+            Decoration.inline(pos, pos + node.nodeSize, {
+                class: classes.join(' '),
+                style: `--comment-bg: ${palette.bg}; --comment-active-bg: ${palette.activeBg}; --comment-border: ${palette.hex};`
+            })
+        );
+    });
+
+    return decos.length > 0 ? DecorationSet.create(doc, decos) : DecorationSet.empty;
+};
+
+export const CommentHighlightDecorator = Extension.create({
+    name: 'commentHighlightDecorator',
+    addProseMirrorPlugins() {
+        return [
+            new Plugin({
+                key: COMMENT_DECORATION_PLUGIN_KEY,
+                state: {
+                    init() {
+                        return {
+                            activeCommentId: null,
+                            authorFilter: 'all',
+                            commentAuthors: {},
+                            decorations: DecorationSet.empty
+                        };
+                    },
+                    apply(tr, prevState, _oldEditorState, newEditorState) {
+                        const meta = tr.getMeta(COMMENT_DECORATION_PLUGIN_KEY);
+                        if (!meta && !tr.docChanged) {
+                            return prevState;
+                        }
+                        const activeCommentId = meta && meta.activeCommentId !== undefined ? meta.activeCommentId : prevState.activeCommentId;
+                        const authorFilter = meta && meta.authorFilter !== undefined ? meta.authorFilter : prevState.authorFilter;
+                        const commentAuthors = meta && meta.commentAuthors !== undefined ? meta.commentAuthors : prevState.commentAuthors;
+
+                        const decorations = buildCommentDecorations(newEditorState.doc, {
+                            activeCommentId,
+                            authorFilter,
+                            commentAuthors
+                        });
+
+                        return {
+                            activeCommentId,
+                            authorFilter,
+                            commentAuthors,
+                            decorations
+                        };
+                    }
+                },
+                props: {
+                    decorations(state) {
+                        return COMMENT_DECORATION_PLUGIN_KEY.getState(state)?.decorations || DecorationSet.empty;
+                    }
+                }
+            })
+        ];
+    }
+});
+
+export const updateEditorCommentDecorations = (editor, { activeCommentId, authorFilter, commentAuthors }) => {
+    if (!editor || !editor.view || editor.isDestroyed) return;
+    const tr = editor.state.tr.setMeta(COMMENT_DECORATION_PLUGIN_KEY, {
+        activeCommentId,
+        authorFilter,
+        commentAuthors
+    });
+    editor.view.dispatch(tr);
+};
+
+
 export const createEditor = ({
     element,
     ydoc,
@@ -328,6 +431,7 @@ export const createEditor = ({
         CommentMark,
         TextColorMark,
         ActiveSegmentHighlight,
+        CommentHighlightDecorator,
         createReadOnlyTextLock({ isEditingEnabled, isInternalFormatting }),
         TextAlign.configure({ types: ['heading', 'paragraph'] }),
         Collaboration.configure({ document: ydoc, field: 'emca-transcript' })

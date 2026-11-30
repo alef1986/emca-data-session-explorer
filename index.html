@@ -287,9 +287,7 @@
                     </button>
                 </div>
 
-                <div class="text-center text-xs text-gray-400 space-y-1 mt-4">
-                    <p>Developed as part of the research project at <a href="https://efremov-systems.com/societal/" target="_blank" class="text-blue-500 hover:underline">Efremov Systems</a></p>
-                </div>
+
             </div>
         </div>
 
@@ -923,9 +921,23 @@
                         </div>
                     </div>
                     
-                    <!-- Контейнер для Rich Text -->
-                    <div class="overflow-y-auto flex-1 pr-3">
-                        <div ref="editorRef" class="w-full h-full text-gray-800 select-text" :class="{ 'disable-timecode-cursor': !seekOnClick }" spellcheck="false"></div>
+                    <!-- Контейнер для Rich Text + Миникарта комментариев -->
+                    <div class="flex flex-1 min-h-0 overflow-hidden gap-1">
+                        <div ref="transcriptScrollRef" class="overflow-y-auto flex-1 pr-3">
+                            <div ref="editorRef" class="w-full h-full text-gray-800 select-text has-comment-decorations" :class="{ 'disable-timecode-cursor': !seekOnClick }" spellcheck="false"></div>
+                        </div>
+                        <div v-if="minimapMarkers.length > 0" class="emca-minimap" :title="t('minimap_title')">
+                            <button
+                                v-for="marker in minimapMarkers"
+                                :key="marker.id"
+                                type="button"
+                                @click.stop="jumpFromMinimap(marker.id)"
+                                class="emca-minimap-tick"
+                                :class="{ 'emca-minimap-tick-active': activeCommentId === marker.id }"
+                                :style="{ top: marker.percent + '%', backgroundColor: marker.color, '--tick-color': marker.color }"
+                                :title="marker.tooltip"
+                            ></button>
+                        </div>
                     </div>
                 </div>
 
@@ -966,6 +978,37 @@
                         </div>
                     </div>
                     
+                    <!-- Фильтр комментариев по автору -->
+                    <div v-if="commentAuthorsList.length > 0" class="flex flex-wrap items-center gap-1.5 pb-2.5 mb-2.5 border-b border-gray-100 shrink-0">
+                        <button
+                            type="button"
+                            @click="commentAuthorFilter = 'all'"
+                            class="px-2 py-0.5 rounded-full text-[11px] font-medium border transition-all cursor-pointer flex items-center gap-1"
+                            :class="commentAuthorFilter === 'all' ? 'bg-gray-800 text-white border-gray-800 shadow-2xs' : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'"
+                        >
+                            <span>{{ t('filter_all_authors') }}</span>
+                            <span class="opacity-75">({{ commentsList.length }})</span>
+                        </button>
+                        <button
+                            v-for="authorObj in commentAuthorsList"
+                            :key="authorObj.name"
+                            type="button"
+                            @click="commentAuthorFilter = (commentAuthorFilter === authorObj.name ? 'all' : authorObj.name)"
+                            class="px-2 py-0.5 rounded-full text-[11px] font-medium border transition-all cursor-pointer flex items-center gap-1.5 max-w-[150px]"
+                            :style="commentAuthorFilter === authorObj.name
+                                ? { backgroundColor: authorObj.color.hex, borderColor: authorObj.color.hex, color: '#ffffff' }
+                                : { backgroundColor: authorObj.color.softBg, borderColor: authorObj.color.hex + '44', color: authorObj.color.text }"
+                            :title="authorObj.name"
+                        >
+                            <span
+                                class="w-2 h-2 rounded-full shrink-0"
+                                :style="{ backgroundColor: commentAuthorFilter === authorObj.name ? '#ffffff' : authorObj.color.hex }"
+                            ></span>
+                            <span class="truncate">{{ authorObj.name }}</span>
+                            <span class="opacity-80 shrink-0">({{ authorObj.count }})</span>
+                        </button>
+                    </div>
+
                     <!-- Пустое состояние -->
                     <div v-if="commentsList.length === 0" class="flex-1 flex flex-col items-center justify-center text-center p-6 text-gray-400">
                         <div class="w-12 h-12 rounded-full bg-amber-50 text-amber-400 flex items-center justify-center mb-3">
@@ -979,23 +1022,30 @@
 
                     <!-- Список комментариев -->
                     <div v-else class="flex-1 overflow-y-auto pr-1 space-y-3">
+                        <div v-if="filteredCommentsList.length === 0" class="text-center text-xs text-gray-400 py-6">
+                            {{ t('no_comments_for_author') }}
+                        </div>
                         <div 
-                            v-for="comment in commentsList" 
+                            v-for="comment in filteredCommentsList" 
                             :key="comment.id"
                             :id="'comment-card-' + comment.id"
                             @click="selectComment(comment.id)"
                             class="p-3 rounded-xl border transition-all text-xs bg-white select-text"
-                            :class="activeCommentId === comment.id ? 'border-amber-400 ring-2 ring-amber-100 shadow-sm bg-amber-50/10' : 'border-gray-200 hover:border-gray-300'"
+                            :class="activeCommentId === comment.id ? 'shadow-sm' : 'border-gray-200 hover:border-gray-300'"
+                            :style="activeCommentId === comment.id
+                                ? { borderColor: getAuthorColor(comment.author).hex, boxShadow: '0 0 0 2px ' + getAuthorColor(comment.author).bg, backgroundColor: getAuthorColor(comment.author).softBg }
+                                : {}"
                         >
                             <!-- Цитата выделенного текста -->
                             <div 
                                 v-if="comment.quote" 
                                 @click.stop="jumpToCommentInEditor(comment.id)" 
-                                class="mb-2 p-1.5 pl-2 rounded bg-amber-50 border-l-2 border-amber-400 text-gray-700 italic flex items-center justify-between group cursor-pointer hover:bg-amber-100/60 transition-colors"
+                                class="mb-2 p-1.5 pl-2 rounded border-l-2 text-gray-700 italic flex items-center justify-between group cursor-pointer transition-colors"
+                                :style="{ backgroundColor: getAuthorColor(comment.author).softBg, borderLeftColor: getAuthorColor(comment.author).hex }"
                                 :title="t('jump_to_text')"
                             >
                                 <span class="truncate text-[11px] font-mono">“{{ comment.quote }}”</span>
-                                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-amber-500 opacity-0 group-hover:opacity-100 shrink-0 ml-1 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 shrink-0 ml-1 transition-opacity" :style="{ color: getAuthorColor(comment.author).hex }" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
                                 </svg>
                             </div>
@@ -1003,7 +1053,7 @@
                             <!-- Шапка комментария: автор, дата, действия -->
                             <div class="flex items-center justify-between mb-2">
                                 <div class="flex items-center gap-1.5">
-                                    <div class="w-5 h-5 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-[10px]">
+                                    <div class="w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px]" :style="{ backgroundColor: getAuthorColor(comment.author).softBg, color: getAuthorColor(comment.author).text, border: '1px solid ' + getAuthorColor(comment.author).hex + '55' }">
                                         {{ (comment.author || 'U').charAt(0).toUpperCase() }}
                                     </div>
                                     <span class="font-semibold text-gray-800 text-xs">{{ comment.author }}</span>
@@ -1121,6 +1171,14 @@
                 </div>
             </div>
         </template>
+
+        <!-- ПОСТОЯННЫЙ ПОДВАЛ С ВЕРСИЕЙ -->
+        <footer class="shrink-0 flex items-center justify-between text-[11px] text-gray-400 px-1 select-text">
+            <span>Developed as part of the research project at <a href="https://efremov-systems.com/societal/" target="_blank" class="text-blue-500 hover:underline">Efremov Systems</a></span>
+            <a href="https://github.com/alef1986/emca-data-session-explorer/releases" target="_blank" class="font-mono hover:text-gray-700 hover:underline transition-colors" :title="t('version_changelog_hint')">
+                v{{ appVersion }}
+            </a>
+        </footer>
     </div>
     
     <script type="module" src="./app.js"></script>

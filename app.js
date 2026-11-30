@@ -1,6 +1,7 @@
 import { createApp, ref, computed, watch, nextTick, onUnmounted } from 'https://unpkg.com/vue@3/dist/vue.esm-browser.prod.js';
 import { dictionary, colorSwatches } from './i18n.js';
 import {
+    APP_VERSION, getAuthorColor, debounce,
     copyToClipboard, formatTime, formatCommentTime,
     createCommentAtSelection, deleteCommentMarkAndData, saveCommentText,
     addCommentReply, deleteCommentReply, mergeCommentsData
@@ -8,7 +9,7 @@ import {
 import {
     parseTranscriptContent, loadTranscriptIntoEditor
 } from './js/parsers.js';
-import { createEditor, setEditorActiveSegmentTime } from './js/editor.js';
+import { createEditor, setEditorActiveSegmentTime, updateEditorCommentDecorations } from './js/editor.js';
 import { exportJson as exportJsonFile, exportWord as exportWordFile } from './js/exporter.js';
 import {
     PUBLIC_SIGNALING_SERVERS, getPeersList, startSessionWorkflow, setupSessionMaps
@@ -116,11 +117,36 @@ createApp({
             { name: 'teal', hex: '#0d9488' }
         ];
 
+        const appVersion = APP_VERSION;
         const activeCommentId = ref(null);
+        const commentAuthorFilter = ref('all');
         const editingCommentId = ref(null);
         const editingCommentText = ref('');
         const replyInputText = ref({});
         const commentsList = ref([]);
+        const transcriptScrollRef = ref(null);
+        const minimapMarkers = ref([]);
+        let editorResizeObserver = null;
+
+        const commentAuthorsList = computed(() => {
+            const counts = new Map();
+            for (const c of commentsList.value) {
+                const author = (c?.author || 'Anonymous').trim() || 'Anonymous';
+                counts.set(author, (counts.get(author) || 0) + 1);
+            }
+            return Array.from(counts.entries())
+                .map(([name, count]) => ({
+                    name,
+                    count,
+                    color: getAuthorColor(name)
+                }))
+                .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+        });
+
+        const filteredCommentsList = computed(() => {
+            if (commentAuthorFilter.value === 'all') return commentsList.value;
+            return commentsList.value.filter(c => ((c?.author || 'Anonymous').trim() || 'Anonymous') === commentAuthorFilter.value);
+        });
         let yComments = null;
         let yMeta = null;
         let yProposals = null;
@@ -297,12 +323,86 @@ createApp({
             if (connectedPeers.value > 1) syncError.value = false;
         };
 
+        const syncCommentDecorations = () => {
+            if (!editor) return;
+            const commentAuthors = {};
+            for (const c of commentsList.value) {
+                if (c && c.id) {
+                    commentAuthors[c.id] = (c.author || 'Anonymous').trim() || 'Anonymous';
+                }
+            }
+            updateEditorCommentDecorations(editor, {
+                activeCommentId: activeCommentId.value,
+                authorFilter: commentAuthorFilter.value,
+                commentAuthors
+            });
+        };
+
+        const recomputeMinimapMarkers = () => {
+            requestAnimationFrame(() => {
+                const container = transcriptScrollRef.value;
+                const edEl = editorRef.value;
+                if (!container || !edEl) {
+                    minimapMarkers.value = [];
+                    return;
+                }
+                const scrollHeight = container.scrollHeight;
+                if (!scrollHeight || scrollHeight <= 0) {
+                    minimapMarkers.value = [];
+                    return;
+                }
+                const containerRect = container.getBoundingClientRect();
+                const scrollTop = container.scrollTop;
+                const markers = [];
+
+                for (const c of filteredCommentsList.value) {
+                    if (!c || !c.id) continue;
+                    const markEl = edEl.querySelector(`[data-comment-id="${c.id}"]`);
+                    if (!markEl) continue;
+                    const elRect = markEl.getBoundingClientRect();
+                    const elTopInContent = elRect.top - containerRect.top + scrollTop;
+                    const percent = Math.max(0.5, Math.min(98.5, (elTopInContent / scrollHeight) * 100));
+                    const author = (c.author || 'Anonymous').trim() || 'Anonymous';
+                    const palette = getAuthorColor(author);
+                    const snippet = (c.text || '').trim() || (c.quote || '').trim();
+                    const tooltip = snippet ? `${author}: ${snippet.slice(0, 100)}` : author;
+
+                    markers.push({
+                        id: c.id,
+                        author,
+                        percent,
+                        color: palette.hex,
+                        tooltip
+                    });
+                }
+                minimapMarkers.value = markers;
+            });
+        };
+
+        const debouncedRecomputeMinimap = debounce(recomputeMinimapMarkers, 150);
+
+        watch(commentAuthorsList, (authors) => {
+            if (commentAuthorFilter.value !== 'all' && !authors.some(a => a.name === commentAuthorFilter.value)) {
+                commentAuthorFilter.value = 'all';
+            }
+        });
+
+        watch([activeCommentId, commentAuthorFilter, commentsList], () => {
+            syncCommentDecorations();
+            nextTick(() => recomputeMinimapMarkers());
+        }, { deep: true });
+
         const initRichTextEditor = () => {
+            if (editorResizeObserver) {
+                try { editorResizeObserver.disconnect(); } catch (_) {}
+                editorResizeObserver = null;
+            }
             if (editor) editor.destroy();
-            const coloredSwatches = colorSwatches.filter(s => s.hex && s.key);
-            const randomColor = coloredSwatches.length > 0
-                ? coloredSwatches[Math.floor(Math.random() * coloredSwatches.length)].hex
-                : (colorSwatches[0]?.hex || '#0ea5e9');
+            if (editorResizeObserver) {
+                try { editorResizeObserver.disconnect(); } catch (_) {}
+                editorResizeObserver = null;
+            }
+            const deterministicColor = getAuthorColor(userName.value).hex;
 
             const checkSelection = () => {
                 if (!editor) { isTextSelected.value = false; return; }
@@ -323,18 +423,27 @@ createApp({
                 provider,
                 sessionMode: sessionMode.value,
                 userName,
-                userColor: randomColor,
+                userColor: deterministicColor,
                 isEditingEnabled: () => isTextEditingEnabled.value,
                 isInternalFormatting: () => isInternalFormatting,
                 onSelectionUpdate: () => updateFormattingState(),
                 onTransaction: () => {
                     updateFormattingState();
+                    debouncedRecomputeMinimap();
                 },
                 onTimecodeClick: (startTime) => {
                     if (seekOnClick.value && editor.state.selection.empty) jumpTo(startTime);
                 },
-                onCommentClick: (commentId) => selectComment(commentId)
+                onCommentClick: (commentId) => selectComment(commentId, { scrollToEditor: false })
             });
+
+            syncCommentDecorations();
+            nextTick(() => recomputeMinimapMarkers());
+
+            if (typeof ResizeObserver !== 'undefined' && editorRef.value) {
+                editorResizeObserver = new ResizeObserver(() => debouncedRecomputeMinimap());
+                editorResizeObserver.observe(editorRef.value);
+            }
         };
 
         const loadInitialTranscript = (jsonBuffer) => {
@@ -370,7 +479,7 @@ createApp({
                     customTurnUsername: customTurnUsername.value,
                     customTurnCredential: customTurnCredential.value,
                     userName: userName.value,
-                    userColor: '#0ea5e9',
+                    userColor: getAuthorColor(userName.value).hex,
                     localJsonBuffer: localJsonBuffer.value,
                     onStatus: ({ status }) => {
                         if (status === 'connected') {
@@ -499,23 +608,47 @@ createApp({
             });
         };
 
-        const selectComment = (commentId) => {
+        const scrollTranscriptToComment = (commentId) => {
+            if (!editorRef.value) return;
+            const markEl = editorRef.value.querySelector(`[data-comment-id="${commentId}"]`);
+            if (markEl) {
+                markEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        };
+
+        const selectComment = (commentId, { scrollToEditor = true } = {}) => {
+            const wasDifferent = activeCommentId.value !== commentId;
+            if (commentAuthorFilter.value !== 'all') {
+                const target = commentsList.value.find(c => c.id === commentId);
+                const targetAuthor = (target?.author || 'Anonymous').trim() || 'Anonymous';
+                if (target && targetAuthor !== commentAuthorFilter.value) {
+                    commentAuthorFilter.value = 'all';
+                }
+            }
             activeCommentId.value = commentId;
             nextTick(() => {
                 const card = document.getElementById('comment-card-' + commentId);
                 if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                if (scrollToEditor && wasDifferent) {
+                    scrollTranscriptToComment(commentId);
+                }
             });
         };
 
         const jumpToCommentInEditor = (commentId) => {
             activeCommentId.value = commentId;
-            if (!editorRef.value) return;
-            const markEl = editorRef.value.querySelector(`[data-comment-id="${commentId}"]`);
-            if (markEl) {
-                markEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                markEl.classList.add('emca-comment-pulse');
-                setTimeout(() => { markEl.classList.remove('emca-comment-pulse'); }, 1800);
-            }
+            nextTick(() => {
+                scrollTranscriptToComment(commentId);
+            });
+        };
+
+        const jumpFromMinimap = (commentId) => {
+            activeCommentId.value = commentId;
+            nextTick(() => {
+                scrollTranscriptToComment(commentId);
+                const card = document.getElementById('comment-card-' + commentId);
+                if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            });
         };
 
         const startEditComment = (comment) => {
@@ -1077,7 +1210,9 @@ createApp({
             mergeFiles, isMergeDragging, isMergeModeActive, mergeChanges, mergeFilter, mergePreviewRef, mergeSearchQuery,
             handleMergeFilesSelect, handleMergeFilesDrop, moveMergeFile, removeMergeFile, openMergeEditor,
             acceptChange, rejectChange, acceptAllChanges, rejectAllChanges, exitMergeMode, backToMergeFiles,
-            saveMergedBaseline, filteredMergeChanges, mergeChangesSummary
+            saveMergedBaseline, filteredMergeChanges, mergeChangesSummary,
+            appVersion, getAuthorColor, commentAuthorFilter, commentAuthorsList, filteredCommentsList,
+            transcriptScrollRef, minimapMarkers, jumpFromMinimap
         };
     }
 }).mount('#app');

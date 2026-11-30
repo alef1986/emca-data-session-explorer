@@ -171,7 +171,11 @@ export const dictionary = {
         merge_confirm_different_transcripts: 'Файл "{file}" содержит другой transcriptId. Возможно, он создан на основе другого файла. Продолжить добавление?',
         diff_mark_transplant: 'Перенос разметки',
         merge_unanchored_comment: 'Без привязки к тексту',
-        proposal_confirm_different_baseline: 'Файл правок "{file}" создан на основе другого файла транскрипта (несовпадение transcriptId). Вы хотите применить перенос комментариев и разметки на текущий транскрипт?'
+        proposal_confirm_different_baseline: 'Файл правок "{file}" создан на основе другого файла транскрипта (несовпадение transcriptId). Вы хотите применить перенос комментариев и разметки на текущий транскрипт?',
+        filter_all_authors: 'Все',
+        minimap_title: 'Карта комментариев',
+        no_comments_for_author: 'Нет комментариев от выбранного автора',
+        version_changelog_hint: 'История изменений и релизы на GitHub'
     },
     en: {
         start_subtitle: 'Select session mode',
@@ -345,7 +349,11 @@ export const dictionary = {
         merge_confirm_different_transcripts: 'File "{file}" has a different transcriptId. It might belong to a different transcript. Continue adding?',
         diff_mark_transplant: 'Transplanted mark',
         merge_unanchored_comment: 'Unanchored comment',
-        proposal_confirm_different_baseline: 'Edits file "{file}" is based on a different transcript baseline (transcriptId mismatch). Do you want to project its comments and formatting onto the current transcript?'
+        proposal_confirm_different_baseline: 'Edits file "{file}" is based on a different transcript baseline (transcriptId mismatch). Do you want to project its comments and formatting onto the current transcript?',
+        filter_all_authors: 'All',
+        minimap_title: 'Comments minimap',
+        no_comments_for_author: 'No comments by this author',
+        version_changelog_hint: 'View changelog & releases on GitHub'
     }
 };
 
