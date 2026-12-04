@@ -331,12 +331,28 @@
             <!-- ОСНОВНАЯ ОБЛАСТЬ: СЛЕВА ПРЕВЬЮ ТРАНСКРИПТА (2/3) -->
             <div class="flex flex-row gap-4 flex-1 min-h-0 overflow-hidden">
                 <div class="w-2/3 bg-white p-4 rounded-xl shadow-sm border border-gray-200 flex flex-col h-full overflow-hidden">
-                    <div class="flex items-center justify-between pb-3 mb-2 border-b border-gray-100 shrink-0">
-                        <div class="flex items-center gap-2">
-                            <span class="font-bold text-sm text-gray-800">{{ t('transcript') }} ({{ t('merge_file_baseline') }})</span>
-                            <span class="text-[11px] text-gray-400 font-mono">{{ mergeFiles[0]?.name }}</span>
+                    <div class="flex items-center justify-between gap-2 pb-3 mb-2 border-b border-gray-100 shrink-0">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="font-bold text-sm text-gray-800 shrink-0">{{ t('transcript') }} ({{ t('merge_file_baseline') }})</span>
+                            <span class="text-[11px] text-gray-400 font-mono truncate">{{ mergeFiles[0]?.name }}</span>
                         </div>
-                        <span class="text-xs text-gray-400">EMCA Line Numbers</span>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <span
+                                class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border transition-colors"
+                                :class="mergeAnchoredStats.lostBaseline > 0
+                                    ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                    : (mergeAnchoredStats.unanchored > 0
+                                        ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200')"
+                                :title="t('anchored_comments_hint', { baseline: mergeAnchoredStats.baselineAnchored })"
+                            >
+                                <span>📎 {{ t('anchored_comments_counter', { anchored: mergeAnchoredStats.anchored, expected: mergeAnchoredStats.expected }) }}</span>
+                                <span v-if="mergeAnchoredStats.lostBaseline > 0" class="font-extrabold text-rose-700">
+                                    · ⚠️ −{{ mergeAnchoredStats.lostBaseline }} {{ t('anchored_comments_lost') }}
+                                </span>
+                            </span>
+                            <span class="text-xs text-gray-400 hidden sm:inline">EMCA Line Numbers</span>
+                        </div>
                     </div>
                     <div class="overflow-y-auto flex-1 pr-2">
                         <div ref="mergePreviewRef" class="w-full h-full text-gray-800 select-text leading-relaxed"></div>
@@ -837,9 +853,24 @@
                     </div>
 
                     <div class="flex flex-col">
-                        <div class="text-sm font-semibold flex items-center gap-2">
+                        <div class="text-sm font-semibold flex flex-wrap items-center gap-2">
                             <span>{{ t('proposal_banner_title', { author: activeProposal.author, fileName: activeProposal.fileName }) }}</span>
                             <span v-if="activeProposal.status === 'previewing'" class="text-[10px] bg-amber-500 text-white font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">PREVIEW</span>
+                            <span
+                                v-if="activeProposal.status === 'previewing' && proposalAnchoredStats"
+                                class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border transition-colors"
+                                :class="proposalAnchoredStats.lostBaseline > 0
+                                    ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                    : (proposalAnchoredStats.unanchored > 0
+                                        ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200')"
+                                :title="t('anchored_comments_hint', { baseline: proposalAnchoredStats.baselineAnchored })"
+                            >
+                                <span>📎 {{ t('anchored_comments_counter', { anchored: proposalAnchoredStats.anchored, expected: proposalAnchoredStats.expected }) }}</span>
+                                <span v-if="proposalAnchoredStats.lostBaseline > 0" class="font-extrabold text-rose-700">
+                                    · ⚠️ −{{ proposalAnchoredStats.lostBaseline }} {{ t('anchored_comments_lost') }}
+                                </span>
+                            </span>
                         </div>
                         <div class="text-xs opacity-75 mt-0.5">
                             <span v-if="activeProposal.status === 'previewing'">{{ t('preview_banner_notice', { author: activeProposal.author, fileName: activeProposal.fileName }) }}</span>

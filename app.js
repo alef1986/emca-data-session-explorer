@@ -21,7 +21,7 @@ import {
 } from './js/player.js';
 import {
     parseMergeFileInput, initMergeEditorWorkflow, rebuildMergePreview,
-    filterMergeChanges, summarizeMergeChanges, getMergeAuthorsSummary, createMergePreviewEditor,
+    filterMergeChanges, summarizeMergeChanges, getMergeAuthorsSummary, getAnchoredCommentIds, createMergePreviewEditor,
     saveMergedBaseline as runSaveMergedBaseline, parseProposalFile,
     previewProposalWorkflow, rejectProposalWorkflow
 } from './js/merger.js';
@@ -112,6 +112,8 @@ createApp({
         });
         const mergePreviewRef = ref(null);
         const activeMergeChangeId = ref(null);
+        const mergeAnchoredStats = ref({ anchored: 0, expected: 0, baselineAnchored: 0, lostBaseline: 0, unanchored: 0 });
+        let mergeBaselineAnchoredIds = new Set();
         let mergeEditorInstance = null;
         let mergeBaselineYDoc = null;
         let mergeBaseParagraphs = null;
@@ -244,6 +246,7 @@ createApp({
         let yProposals = null;
         const activeProposal = ref(null);
         const baselineSnapshot = ref(null);
+        const proposalAnchoredStats = ref(null);
         const proposalFileInput = ref(null);
 
         const isCommentNew = (commentId) => {
@@ -540,6 +543,9 @@ createApp({
                 onTransaction: () => {
                     updateFormattingState();
                     debouncedRecomputeMinimap();
+                    if (activeProposal.value?.status === 'previewing') {
+                        updateProposalAnchoredStats();
+                    }
                 },
                 onTimecodeClick: (startTime) => {
                     if (seekOnClick.value && editor.state.selection.empty) jumpTo(startTime);
@@ -861,6 +867,43 @@ createApp({
             }
         };
 
+        const updateProposalAnchoredStats = () => {
+            if (!editor || !activeProposal.value || activeProposal.value.status !== 'previewing' || !baselineSnapshot.value) {
+                proposalAnchoredStats.value = null;
+                return;
+            }
+            const currentIds = getAnchoredCommentIds(editor);
+            const beforeIds = baselineSnapshot.value.anchoredCommentIds instanceof Set
+                ? baselineSnapshot.value.anchoredCommentIds
+                : new Set();
+            const expectedIds = new Set((commentsList.value || []).map(c => c?.id).filter(Boolean));
+
+            let anchored = 0;
+            expectedIds.forEach(id => {
+                if (currentIds.has(id)) anchored++;
+            });
+            let lostBaseline = 0;
+            beforeIds.forEach(id => {
+                if (!currentIds.has(id)) lostBaseline++;
+            });
+
+            proposalAnchoredStats.value = {
+                anchored,
+                expected: expectedIds.size,
+                baselineAnchored: beforeIds.size,
+                lostBaseline,
+                unanchored: Math.max(0, expectedIds.size - anchored)
+            };
+        };
+
+        watch([activeProposal, commentsList], () => {
+            if (activeProposal.value?.status === 'previewing') {
+                nextTick(() => updateProposalAnchoredStats());
+            } else {
+                proposalAnchoredStats.value = null;
+            }
+        }, { deep: true });
+
         const previewProposal = async () => {
             if (!editor || !ydoc || !yProposals) return;
             const proposal = yProposals.get('active');
@@ -881,11 +924,13 @@ createApp({
                     ...proposal,
                     status: 'previewing'
                 });
+                nextTick(() => updateProposalAnchoredStats());
             }
         };
 
         const acceptProposal = () => {
             baselineSnapshot.value = null;
+            proposalAnchoredStats.value = null;
             if (yProposals) {
                 yProposals.delete('active');
             }
@@ -903,6 +948,7 @@ createApp({
                 updateCommentsFromYjs();
                 baselineSnapshot.value = null;
             }
+            proposalAnchoredStats.value = null;
             if (yProposals) {
                 yProposals.delete('active');
             }
@@ -1213,12 +1259,48 @@ createApp({
             mergeFiles.value.splice(index, 1);
         };
 
+        const updateMergeAnchoredStats = () => {
+            if (!mergeEditorInstance) {
+                mergeAnchoredStats.value = { anchored: 0, expected: 0, baselineAnchored: 0, lostBaseline: 0, unanchored: 0 };
+                return;
+            }
+            const currentIds = getAnchoredCommentIds(mergeEditorInstance);
+            const expectedIds = new Set();
+            const baseComments = mergeFiles.value[0]?.parsed?.comments || [];
+            for (const c of baseComments) {
+                if (c && c.id) expectedIds.add(c.id);
+            }
+            for (const ch of mergeChanges.value) {
+                if (ch && ch.type === 'comment' && ch.status === 'accepted' && ch.commentId) {
+                    expectedIds.add(ch.commentId);
+                }
+            }
+
+            let anchored = 0;
+            expectedIds.forEach(id => {
+                if (currentIds.has(id)) anchored++;
+            });
+            let lostBaseline = 0;
+            mergeBaselineAnchoredIds.forEach(id => {
+                if (!currentIds.has(id)) lostBaseline++;
+            });
+
+            mergeAnchoredStats.value = {
+                anchored,
+                expected: expectedIds.size,
+                baselineAnchored: mergeBaselineAnchoredIds.size,
+                lostBaseline,
+                unanchored: Math.max(0, expectedIds.size - anchored)
+            };
+        };
+
         const triggerRebuildMergePreview = () => {
             rebuildMergePreview({
                 mergeEditorInstance,
                 mergeBaseParagraphs,
                 mergeChanges: mergeChanges.value
             });
+            updateMergeAnchoredStats();
         };
 
         const highlightAndScrollMergePreview = (change, { shouldScroll = true } = {}) => {
@@ -1333,6 +1415,8 @@ createApp({
                         element: mergePreviewRef.value,
                         content: mergeBaseParagraphs
                     });
+                    mergeBaselineAnchoredIds = getAnchoredCommentIds(mergeEditorInstance);
+                    updateMergeAnchoredStats();
                 }
             } catch (err) {
                 console.error('Failed to open merge editor:', err);
@@ -1354,6 +1438,8 @@ createApp({
             mergeFiles.value = [];
             mergeChanges.value = [];
             mergeBaseParagraphs = null;
+            mergeBaselineAnchoredIds = new Set();
+            mergeAnchoredStats.value = { anchored: 0, expected: 0, baselineAnchored: 0, lostBaseline: 0, unanchored: 0 };
         };
 
         const backToMergeFiles = () => {
@@ -1361,6 +1447,8 @@ createApp({
                 try { mergeEditorInstance.destroy(); } catch (_) {}
                 mergeEditorInstance = null;
             }
+            mergeBaselineAnchoredIds = new Set();
+            mergeAnchoredStats.value = { anchored: 0, expected: 0, baselineAnchored: 0, lostBaseline: 0, unanchored: 0 };
             isMergeModeActive.value = false;
         };
 
@@ -1439,7 +1527,7 @@ createApp({
             commentsList, activeCommentId, selectComment, jumpToCommentInEditor, startEditComment, saveCommentEdit,
             cancelCommentEdit, deleteComment, editingCommentId, editingCommentText, replyInputText, addReply, deleteReply,
             addCommentAtSelection, formatCommentTime, exportJson, exportWord,
-            activeProposal, baselineSnapshot, isCommentNew, isReplyNew, proposalFileInput, handleProposalFileChange,
+            activeProposal, baselineSnapshot, proposalAnchoredStats, isCommentNew, isReplyNew, proposalFileInput, handleProposalFileChange,
             previewProposal, acceptProposal, rejectProposal,
             isVideoMode, showVideo, videoRef, videoZoom, videoPan, isPanningVideo,
             togglePiP, onVideoPointerDown, onVideoPointerMove, onVideoPointerUp, resetVideoZoom,
@@ -1448,7 +1536,7 @@ createApp({
             mergeFiles, isMergeDragging, isMergeModeActive, mergeChanges, mergeFilter, mergeSubTypeFilter,
             mergeAuthorFilter, mergeStatusFilter, mergeSortBy, mergePreviewRef, mergeSearchQuery,
             mergeAuthorsList, getMergeAuthorColor, toggleMergeStatusFilter,
-            activeMergeChangeId, scrollToMergeChange,
+            activeMergeChangeId, mergeAnchoredStats, scrollToMergeChange,
             handleMergeFilesSelect, handleMergeFilesDrop, moveMergeFile, removeMergeFile, openMergeEditor,
             acceptChange, rejectChange, acceptAllChanges, rejectAllChanges, acceptFilteredChanges, rejectFilteredChanges,
             exitMergeMode, backToMergeFiles,

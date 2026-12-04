@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-04
+### Added
+- **Live anchored comments counter in both Offline Merge Workspace and Online P2P Proposal Preview:** displays how many expected comments are currently anchored to text (`Anchored in text: X / Y`) and immediately highlights a warning (`⚠️ −N lost`) if accepting an edit drops any existing baseline comment anchors.
+
 ## [1.7.0] - 2026-12-04
 ### Added
 - **Multi-column comments minimap:** each author now gets a dedicated vertical lane alongside the transcript scrollbar with a colour-coded header dot so dense annotations from one researcher never obscure another's.

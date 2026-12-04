@@ -5,6 +5,21 @@
 import { uint8ArrayToBase64, base64ToUint8Array, downloadBlob } from './utils.js';
 import { Editor, StarterKit, Underline, TextAlign, Collaboration, TimecodeMark, CommentMark, TextColorMark } from './editor.js';
 
+export const getAnchoredCommentIds = (editorOrDoc) => {
+    const ids = new Set();
+    const doc = editorOrDoc?.state?.doc || editorOrDoc;
+    if (!doc || typeof doc.descendants !== 'function') return ids;
+    doc.descendants((node) => {
+        if (!node.isText || !node.marks || node.marks.length === 0) return;
+        for (const m of node.marks) {
+            if (m.type.name === 'comment' && m.attrs?.commentId) {
+                ids.add(m.attrs.commentId);
+            }
+        }
+    });
+    return ids;
+};
+
 export const extractNodeText = (node) => {
     if (!node) return '';
     if (node.text) return node.text;
@@ -1363,7 +1378,8 @@ export const previewProposalWorkflow = async ({ editor, ydoc, yComments, proposa
         editorJson: editor.getJSON(),
         comments: JSON.parse(JSON.stringify(commentsList || [])),
         oldCommentIds: new Set((commentsList || []).map(c => c.id)),
-        oldReplyIds: new Set((commentsList || []).flatMap(c => (c.replies || []).map(r => r.id)))
+        oldReplyIds: new Set((commentsList || []).flatMap(c => (c.replies || []).map(r => r.id))),
+        anchoredCommentIds: getAnchoredCommentIds(editor)
     };
 
     if (!proposal.isCrossBaseline) {

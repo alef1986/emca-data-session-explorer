@@ -199,7 +199,10 @@ export const dictionary = {
         filter_discussions: 'Дискуссии',
         no_discussion_comments: 'Нет комментариев с ответами',
         merge_approximate_match: 'Приблизительная привязка',
-        merge_click_to_preview: 'Нажмите, чтобы перейти к этому месту в тексте'
+        merge_click_to_preview: 'Нажмите, чтобы перейти к этому месту в тексте',
+        anchored_comments_counter: 'Привязано в тексте: {anchored} / {expected}',
+        anchored_comments_lost: 'потеряно',
+        anchored_comments_hint: 'Сколько комментариев сейчас привязано к тексту (в исходном бейзлайне было {baseline}). Если число падает — выбранная правка затёрла метки комментариев.'
     },
     en: {
         start_subtitle: 'Select session mode',
@@ -401,7 +404,10 @@ export const dictionary = {
         filter_discussions: 'Discussions',
         no_discussion_comments: 'No comments with replies yet',
         merge_approximate_match: 'Approximate match',
-        merge_click_to_preview: 'Click to jump to this spot in the transcript'
+        merge_click_to_preview: 'Click to jump to this spot in the transcript',
+        anchored_comments_counter: 'Anchored in text: {anchored} / {expected}',
+        anchored_comments_lost: 'lost',
+        anchored_comments_hint: 'Comments currently anchored in the transcript (baseline had {baseline}). A drop means an accepted edit overwrote comment marks.'
     }
 };
 
