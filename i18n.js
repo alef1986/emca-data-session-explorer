@@ -182,7 +182,20 @@ export const dictionary = {
         playback_speed_reset: 'Сбросить скорость (1x)',
         change_author_color: 'Изменить цвет автора',
         choose_author_color: 'Цвет для «{author}»',
-        author_color_auto: 'Авто'
+        author_color_auto: 'Авто',
+        merge_pending_count_title: 'Необработанные изменения (клик — фильтр)',
+        merge_accepted_count_title: 'Принятые изменения (клик — фильтр)',
+        merge_rejected_count_title: 'Отклонённые изменения (клик — фильтр)',
+        merge_subtype_all: 'Все типы',
+        merge_subtype_text: 'Замена текста',
+        merge_subtype_formatting: 'Форматирование / метки',
+        merge_all_authors: 'Все авторы',
+        merge_sort_document: 'Сорт.: по документу',
+        merge_sort_author: 'Сорт.: по автору',
+        merge_sort_pending: 'Сорт.: сначала необработанные',
+        merge_accept_shown: 'Принять показанные ({n})',
+        merge_reject_shown: 'Отклонить показанные ({n})',
+        merge_no_matching_changes: 'Нет изменений по выбранным фильтрам.'
     },
     en: {
         start_subtitle: 'Select session mode',
@@ -367,7 +380,20 @@ export const dictionary = {
         playback_speed_reset: 'Reset speed (1x)',
         change_author_color: 'Change author colour',
         choose_author_color: 'Colour for "{author}"',
-        author_color_auto: 'Auto'
+        author_color_auto: 'Auto',
+        merge_pending_count_title: 'Pending changes (click to filter)',
+        merge_accepted_count_title: 'Accepted changes (click to filter)',
+        merge_rejected_count_title: 'Rejected changes (click to filter)',
+        merge_subtype_all: 'All types',
+        merge_subtype_text: 'Text replacement',
+        merge_subtype_formatting: 'Formatting / marks',
+        merge_all_authors: 'All authors',
+        merge_sort_document: 'Sort: Document order',
+        merge_sort_author: 'Sort: Author',
+        merge_sort_pending: 'Sort: Pending first',
+        merge_accept_shown: 'Accept shown ({n})',
+        merge_reject_shown: 'Reject shown ({n})',
+        merge_no_matching_changes: 'No changes match the selected filters.'
     }
 };
 

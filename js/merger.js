@@ -831,12 +831,56 @@ export const rebuildMergePreview = ({ mergeEditorInstance, mergeBaseParagraphs, 
     }
 };
 
-export const filterMergeChanges = (changes, filter = 'all', searchQuery = '') => {
+export const getMergeAuthorsSummary = (changes) => {
     if (!Array.isArray(changes)) return [];
-    return changes.filter(item => {
-        if (filter === 'transcript' && item.type !== 'transcript') return false;
-        if (filter === 'comments' && item.type !== 'comment') return false;
-        if (filter === 'replies' && item.type !== 'reply') return false;
+    const counts = new Map();
+    for (const item of changes) {
+        if (!item) continue;
+        const author = (item.sourceAuthor || 'Anonymous').trim() || 'Anonymous';
+        counts.set(author, (counts.get(author) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+};
+
+export const filterMergeChanges = (changes, filterOrOptions = 'all', searchQueryArg = '') => {
+    if (!Array.isArray(changes)) return [];
+
+    const opts = (filterOrOptions && typeof filterOrOptions === 'object')
+        ? filterOrOptions
+        : { category: filterOrOptions, searchQuery: searchQueryArg };
+
+    const category = opts.category || 'all';
+    const subType = opts.subType || 'all';
+    const authorFilter = opts.author || 'all';
+    const statusFilter = opts.status || 'all';
+    const sortBy = opts.sortBy || 'document';
+    const searchQuery = opts.searchQuery || '';
+
+    const indexed = changes.map((item, origIdx) => ({ item, origIdx }));
+
+    const filtered = indexed.filter(({ item }) => {
+        if (!item) return false;
+        if (category === 'transcript' && item.type !== 'transcript') return false;
+        if (category === 'comments' && item.type !== 'comment') return false;
+        if (category === 'replies' && item.type !== 'reply') return false;
+
+        if ((category === 'all' || category === 'transcript') && subType !== 'all') {
+            if (item.type !== 'transcript') return false;
+            if (subType === 'text' && item.diffType !== 'text' && item.diffType !== 'added') return false;
+            if (subType === 'formatting' && item.diffType !== 'format' && item.diffType !== 'mark_transplant') return false;
+        }
+
+        if (authorFilter && authorFilter !== 'all') {
+            const itemAuthor = (item.sourceAuthor || 'Anonymous').trim() || 'Anonymous';
+            if (itemAuthor !== authorFilter) return false;
+        }
+
+        if (statusFilter && statusFilter !== 'all') {
+            if (item.status !== statusFilter) return false;
+        }
+
         if (searchQuery && searchQuery.trim()) {
             const q = searchQuery.toLowerCase();
             const textToSearch = `${item.sourceAuthor || ''} ${item.sourceFileName || ''} ${item.baseText || ''} ${item.newText || ''} ${item.text || ''} ${item.quote || ''}`.toLowerCase();
@@ -844,11 +888,38 @@ export const filterMergeChanges = (changes, filter = 'all', searchQuery = '') =>
         }
         return true;
     });
+
+    if (sortBy === 'author') {
+        filtered.sort((a, b) => {
+            const authorA = (a.item.sourceAuthor || 'Anonymous').trim();
+            const authorB = (b.item.sourceAuthor || 'Anonymous').trim();
+            const cmp = authorA.localeCompare(authorB);
+            if (cmp !== 0) return cmp;
+            return a.origIdx - b.origIdx;
+        });
+    } else if (sortBy === 'pending_first') {
+        const rank = { pending: 0, accepted: 1, rejected: 2 };
+        filtered.sort((a, b) => {
+            const rA = rank[a.item.status] ?? 3;
+            const rB = rank[b.item.status] ?? 3;
+            if (rA !== rB) return rA - rB;
+            return a.origIdx - b.origIdx;
+        });
+    } else {
+        filtered.sort((a, b) => {
+            const pA = typeof a.item.paragraphIndex === 'number' ? a.item.paragraphIndex : Number.MAX_SAFE_INTEGER;
+            const pB = typeof b.item.paragraphIndex === 'number' ? b.item.paragraphIndex : Number.MAX_SAFE_INTEGER;
+            if (pA !== pB) return pA - pB;
+            return a.origIdx - b.origIdx;
+        });
+    }
+
+    return filtered.map(entry => entry.item);
 };
 
 export const summarizeMergeChanges = (changes) => {
     if (!Array.isArray(changes)) {
-        return { total: 0, accepted: 0, rejected: 0, pending: 0, transcript: 0, comments: 0, replies: 0 };
+        return { total: 0, accepted: 0, rejected: 0, pending: 0, transcript: 0, comments: 0, replies: 0, textChanges: 0, formatChanges: 0 };
     }
     const total = changes.length;
     const accepted = changes.filter(c => c.status === 'accepted').length;
@@ -857,7 +928,9 @@ export const summarizeMergeChanges = (changes) => {
     const transcript = changes.filter(c => c.type === 'transcript').length;
     const comments = changes.filter(c => c.type === 'comment').length;
     const replies = changes.filter(c => c.type === 'reply').length;
-    return { total, accepted, rejected, pending, transcript, comments, replies };
+    const textChanges = changes.filter(c => c.type === 'transcript' && (c.diffType === 'text' || c.diffType === 'added')).length;
+    const formatChanges = changes.filter(c => c.type === 'transcript' && (c.diffType === 'format' || c.diffType === 'mark_transplant')).length;
+    return { total, accepted, rejected, pending, transcript, comments, replies, textChanges, formatChanges };
 };
 
 export const createMergePreviewEditor = ({ element, content }) => {

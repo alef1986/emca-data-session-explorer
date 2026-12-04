@@ -345,42 +345,123 @@
 
                 <!-- ПРАВАЯ ПАНЕЛЬ: СПИСОК ИЗМЕНЕНИЙ С ФИЛЬТРАМИ И ДИФФАМИ -->
                 <div class="w-1/3 bg-white p-4 rounded-xl shadow-sm border border-gray-200 flex flex-col h-full overflow-hidden">
-                    <div class="flex flex-col gap-2 pb-3 mb-2 border-b border-gray-100 shrink-0">
-                        <div class="flex items-center justify-between">
-                            <span class="font-bold text-sm text-gray-800">{{ t('merge_all_changes') }} ({{ filteredMergeChanges.length }})</span>
+                    <div class="flex flex-col gap-2 pb-2.5 mb-2 border-b border-gray-100 shrink-0">
+                        <div class="flex items-center justify-between gap-1">
+                            <span class="font-bold text-sm text-gray-800">{{ t('merge_all_changes') }} ({{ filteredMergeChanges.length }}/{{ mergeChangesSummary.total }})</span>
+                            <!-- Кликабельная статистика прогресса (необработанные / принятые / отклонённые) -->
                             <div class="flex items-center gap-1 text-[11px] font-semibold">
-                                <span class="text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">{{ mergeChangesSummary.accepted }} ✓</span>
-                                <span class="text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded">{{ mergeChangesSummary.rejected }} ✕</span>
+                                <button
+                                    type="button"
+                                    @click="toggleMergeStatusFilter('pending')"
+                                    class="text-amber-700 bg-amber-50 hover:bg-amber-100 px-1.5 py-0.5 rounded transition-all cursor-pointer"
+                                    :class="mergeStatusFilter === 'pending' ? 'ring-2 ring-amber-400' : ''"
+                                    :title="t('merge_pending_count_title')"
+                                >⏳ {{ mergeChangesSummary.pending }}</button>
+                                <button
+                                    type="button"
+                                    @click="toggleMergeStatusFilter('accepted')"
+                                    class="text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-1.5 py-0.5 rounded transition-all cursor-pointer"
+                                    :class="mergeStatusFilter === 'accepted' ? 'ring-2 ring-emerald-400' : ''"
+                                    :title="t('merge_accepted_count_title')"
+                                >{{ mergeChangesSummary.accepted }} ✓</button>
+                                <button
+                                    type="button"
+                                    @click="toggleMergeStatusFilter('rejected')"
+                                    class="text-rose-700 bg-rose-50 hover:bg-rose-100 px-1.5 py-0.5 rounded transition-all cursor-pointer"
+                                    :class="mergeStatusFilter === 'rejected' ? 'ring-2 ring-rose-400' : ''"
+                                    :title="t('merge_rejected_count_title')"
+                                >{{ mergeChangesSummary.rejected }} ✕</button>
                             </div>
                         </div>
 
-                        <!-- Табы фильтрации -->
-                        <div class="flex items-center gap-1 bg-gray-100 p-0.5 rounded-lg text-xs">
-                            <button @click="mergeFilter = 'all'" :class="mergeFilter === 'all' ? 'bg-white shadow-xs font-bold text-purple-700' : 'text-gray-600 hover:text-gray-900'" class="flex-1 py-1 rounded text-center transition-colors">
+                        <!-- Табы фильтрации по категории -->
+                        <div class="flex items-center gap-1 bg-gray-100 p-0.5 rounded-lg text-[11px]">
+                            <button @click="mergeFilter = 'all'" :class="mergeFilter === 'all' ? 'bg-white shadow-xs font-bold text-purple-700' : 'text-gray-600 hover:text-gray-900'" class="flex-1 py-1 rounded text-center transition-colors cursor-pointer">
                                 {{ t('merge_all_changes') }}
                             </button>
-                            <button @click="mergeFilter = 'transcript'" :class="mergeFilter === 'transcript' ? 'bg-white shadow-xs font-bold text-purple-700' : 'text-gray-600 hover:text-gray-900'" class="flex-1 py-1 rounded text-center transition-colors">
+                            <button @click="mergeFilter = 'transcript'" :class="mergeFilter === 'transcript' ? 'bg-white shadow-xs font-bold text-purple-700' : 'text-gray-600 hover:text-gray-900'" class="flex-1 py-1 rounded text-center transition-colors cursor-pointer">
                                 {{ t('merge_transcript_changes') }}
                             </button>
-                            <button @click="mergeFilter = 'comments'" :class="mergeFilter === 'comments' ? 'bg-white shadow-xs font-bold text-purple-700' : 'text-gray-600 hover:text-gray-900'" class="flex-1 py-1 rounded text-center transition-colors">
+                            <button @click="mergeFilter = 'comments'" :class="mergeFilter === 'comments' ? 'bg-white shadow-xs font-bold text-purple-700' : 'text-gray-600 hover:text-gray-900'" class="flex-1 py-1 rounded text-center transition-colors cursor-pointer">
                                 {{ t('merge_comment_changes') }}
                             </button>
-                            <button @click="mergeFilter = 'replies'" :class="mergeFilter === 'replies' ? 'bg-white shadow-xs font-bold text-purple-700' : 'text-gray-600 hover:text-gray-900'" class="flex-1 py-1 rounded text-center transition-colors">
+                            <button @click="mergeFilter = 'replies'" :class="mergeFilter === 'replies' ? 'bg-white shadow-xs font-bold text-purple-700' : 'text-gray-600 hover:text-gray-900'" class="flex-1 py-1 rounded text-center transition-colors cursor-pointer">
                                 {{ t('merge_reply_changes') }}
                             </button>
+                        </div>
+
+                        <!-- Подфильтр по типу изменений (текст vs форматирование/метки) -->
+                        <div v-if="mergeFilter === 'all' || mergeFilter === 'transcript'" class="flex items-center gap-1 text-[11px]">
+                            <button
+                                type="button"
+                                @click="mergeSubTypeFilter = 'all'"
+                                class="px-2 py-0.5 rounded-md border transition-colors cursor-pointer"
+                                :class="mergeSubTypeFilter === 'all' ? 'bg-purple-600 text-white border-purple-600 font-semibold' : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'"
+                            >{{ t('merge_subtype_all') }}</button>
+                            <button
+                                type="button"
+                                @click="mergeSubTypeFilter = 'text'"
+                                class="px-2 py-0.5 rounded-md border transition-colors cursor-pointer"
+                                :class="mergeSubTypeFilter === 'text' ? 'bg-rose-600 text-white border-rose-600 font-semibold' : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'"
+                            >{{ t('merge_subtype_text') }} ({{ mergeChangesSummary.textChanges }})</button>
+                            <button
+                                type="button"
+                                @click="mergeSubTypeFilter = 'formatting'"
+                                class="px-2 py-0.5 rounded-md border transition-colors cursor-pointer"
+                                :class="mergeSubTypeFilter === 'formatting' ? 'bg-indigo-600 text-white border-indigo-600 font-semibold' : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'"
+                            >{{ t('merge_subtype_formatting') }} ({{ mergeChangesSummary.formatChanges }})</button>
+                        </div>
+
+                        <!-- Фильтр по автору и сортировка -->
+                        <div class="flex items-center gap-1.5 text-[11px]">
+                            <select
+                                v-model="mergeAuthorFilter"
+                                class="flex-1 min-w-0 px-2 py-1 rounded-md border border-gray-200 bg-gray-50 text-gray-700 focus:outline-none focus:border-purple-400 cursor-pointer"
+                            >
+                                <option value="all">{{ t('merge_all_authors') }} ({{ mergeChangesSummary.total }})</option>
+                                <option v-for="a in mergeAuthorsList" :key="a.name" :value="a.name">
+                                    {{ a.name }} ({{ a.count }})
+                                </option>
+                            </select>
+                            <select
+                                v-model="mergeSortBy"
+                                class="flex-1 min-w-0 px-2 py-1 rounded-md border border-gray-200 bg-gray-50 text-gray-700 focus:outline-none focus:border-purple-400 cursor-pointer"
+                            >
+                                <option value="document">{{ t('merge_sort_document') }}</option>
+                                <option value="author">{{ t('merge_sort_author') }}</option>
+                                <option value="pending_first">{{ t('merge_sort_pending') }}</option>
+                            </select>
+                        </div>
+
+                        <!-- Массовые действия для текущей отфильтрованной выборки -->
+                        <div v-if="filteredMergeChanges.length > 0" class="flex items-center gap-1.5 pt-0.5">
+                            <button
+                                type="button"
+                                @click="acceptFilteredChanges"
+                                class="flex-1 py-1 px-2 rounded-md text-[11px] font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
+                            >✓ {{ t('merge_accept_shown', { n: filteredMergeChanges.length }) }}</button>
+                            <button
+                                type="button"
+                                @click="rejectFilteredChanges"
+                                class="flex-1 py-1 px-2 rounded-md text-[11px] font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
+                            >✕ {{ t('merge_reject_shown', { n: filteredMergeChanges.length }) }}</button>
                         </div>
                     </div>
 
                     <!-- Карточки изменений -->
                     <div class="flex-1 overflow-y-auto flex flex-col gap-2 pr-1">
                         <div v-if="filteredMergeChanges.length === 0" class="text-center text-xs text-gray-400 py-6">
-                            {{ t('merge_no_changes') }}
+                            {{ mergeChangesSummary.total === 0 ? t('merge_no_changes') : t('merge_no_matching_changes') }}
                         </div>
 
                         <div v-for="ch in filteredMergeChanges" :key="ch.id" class="p-2.5 rounded-lg border text-xs flex flex-col gap-1.5 transition-all shadow-2xs" :class="ch.status === 'accepted' ? 'border-emerald-300 bg-emerald-50/40' : (ch.status === 'rejected' ? 'border-rose-300 bg-rose-50/40 opacity-70' : 'border-gray-200 bg-white')">
                             <div class="flex items-center justify-between gap-1">
                                 <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 truncate max-w-[130px]" :title="ch.sourceFileName">#{{ ch.sourceFileIndex }} {{ ch.sourceAuthor }}</span>
+                                    <span
+                                        class="px-1.5 py-0.5 rounded text-[10px] font-bold truncate max-w-[130px] border"
+                                        :style="{ backgroundColor: getMergeAuthorColor(ch.sourceAuthor).softBg, color: getMergeAuthorColor(ch.sourceAuthor).text, borderColor: getMergeAuthorColor(ch.sourceAuthor).hex + '44' }"
+                                        :title="ch.sourceFileName"
+                                    >#{{ ch.sourceFileIndex }} {{ ch.sourceAuthor }}</span>
                                     <span v-if="ch.type === 'transcript'" class="font-mono text-gray-600 font-bold shrink-0">{{ t('diff_line', { line: ch.lineNumber }) }}</span>
                                     <span v-if="ch.diffType === 'mark_transplant'" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-100 text-indigo-700 shrink-0">{{ t('diff_mark_transplant') }}</span>
                                     <span v-if="ch.unanchored" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 shrink-0">{{ t('merge_unanchored_comment') }}</span>

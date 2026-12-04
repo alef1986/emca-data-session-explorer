@@ -21,7 +21,7 @@ import {
 } from './js/player.js';
 import {
     parseMergeFileInput, initMergeEditorWorkflow, rebuildMergePreview,
-    filterMergeChanges, summarizeMergeChanges, createMergePreviewEditor,
+    filterMergeChanges, summarizeMergeChanges, getMergeAuthorsSummary, createMergePreviewEditor,
     saveMergedBaseline as runSaveMergedBaseline, parseProposalFile,
     previewProposalWorkflow, rejectProposalWorkflow
 } from './js/merger.js';
@@ -99,7 +99,17 @@ createApp({
         const isMergeModeActive = ref(false);
         const mergeChanges = ref([]);
         const mergeFilter = ref('all');
+        const mergeSubTypeFilter = ref('all');
+        const mergeAuthorFilter = ref('all');
+        const mergeStatusFilter = ref('all');
+        const mergeSortBy = ref('document');
         const mergeSearchQuery = ref('');
+
+        watch(mergeFilter, (newTab) => {
+            if (newTab !== 'all' && newTab !== 'transcript') {
+                mergeSubTypeFilter.value = 'all';
+            }
+        });
         const mergePreviewRef = ref(null);
         let mergeEditorInstance = null;
         let mergeBaselineYDoc = null;
@@ -1191,12 +1201,40 @@ createApp({
             triggerRebuildMergePreview();
         };
 
+        const acceptFilteredChanges = () => {
+            const visible = filteredMergeChanges.value;
+            if (!visible || visible.length === 0) return;
+            visible.forEach(c => { c.status = 'accepted'; });
+            triggerRebuildMergePreview();
+        };
+
+        const rejectFilteredChanges = () => {
+            const visible = filteredMergeChanges.value;
+            if (!visible || visible.length === 0) return;
+            visible.forEach(c => { c.status = 'rejected'; });
+            triggerRebuildMergePreview();
+        };
+
+        const toggleMergeStatusFilter = (status) => {
+            mergeStatusFilter.value = (mergeStatusFilter.value === status) ? 'all' : status;
+        };
+
+        const resetMergeViewFilters = () => {
+            mergeFilter.value = 'all';
+            mergeSubTypeFilter.value = 'all';
+            mergeAuthorFilter.value = 'all';
+            mergeStatusFilter.value = 'all';
+            mergeSortBy.value = 'document';
+            mergeSearchQuery.value = '';
+        };
+
         const openMergeEditor = async () => {
             if (mergeFiles.value.length < 2) {
                 alert(t.value('merge_need_min_files'));
                 return;
             }
             try {
+                resetMergeViewFilters();
                 const res = await initMergeEditorWorkflow({
                     mergeFiles: mergeFiles.value,
                     previewElement: null,
@@ -1259,8 +1297,27 @@ createApp({
             }
         };
 
+        const mergeAuthorsList = computed(() => {
+            return getMergeAuthorsSummary(mergeChanges.value);
+        });
+
+        const mergeAuthorColorMap = computed(() => {
+            return buildAuthorColorMap(mergeAuthorsList.value.map(a => a.name));
+        });
+
+        const getMergeAuthorColor = (authorName) => {
+            return resolveAuthorColor(authorName, mergeAuthorColorMap.value);
+        };
+
         const filteredMergeChanges = computed(() => {
-            return filterMergeChanges(mergeChanges.value, mergeFilter.value, mergeSearchQuery.value);
+            return filterMergeChanges(mergeChanges.value, {
+                category: mergeFilter.value,
+                subType: mergeSubTypeFilter.value,
+                author: mergeAuthorFilter.value,
+                status: mergeStatusFilter.value,
+                sortBy: mergeSortBy.value,
+                searchQuery: mergeSearchQuery.value
+            });
         });
 
         const mergeChangesSummary = computed(() => {
@@ -1307,9 +1364,12 @@ createApp({
             togglePiP, onVideoPointerDown, onVideoPointerMove, onVideoPointerUp, resetVideoZoom,
             isTextEditingEnabled, toggleTextEditing, toggleBold, toggleUnderline, isBoldActive, isUnderlineActive,
             showAdvancedNetwork, useTurnServer, turnPreset, customTurnUrl, customTurnUsername, customTurnCredential,
-            mergeFiles, isMergeDragging, isMergeModeActive, mergeChanges, mergeFilter, mergePreviewRef, mergeSearchQuery,
+            mergeFiles, isMergeDragging, isMergeModeActive, mergeChanges, mergeFilter, mergeSubTypeFilter,
+            mergeAuthorFilter, mergeStatusFilter, mergeSortBy, mergePreviewRef, mergeSearchQuery,
+            mergeAuthorsList, getMergeAuthorColor, toggleMergeStatusFilter,
             handleMergeFilesSelect, handleMergeFilesDrop, moveMergeFile, removeMergeFile, openMergeEditor,
-            acceptChange, rejectChange, acceptAllChanges, rejectAllChanges, exitMergeMode, backToMergeFiles,
+            acceptChange, rejectChange, acceptAllChanges, rejectAllChanges, acceptFilteredChanges, rejectFilteredChanges,
+            exitMergeMode, backToMergeFiles,
             saveMergedBaseline, filteredMergeChanges, mergeChangesSummary,
             appVersion, authorColorPalette, getResolvedAuthorColor, hasCustomAuthorColor,
             colorPickerAuthor, toggleAuthorColorPicker, setAuthorColorOverride, resetAuthorColorOverride,

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-04
+### Added
+- **Offline Merger filtering, sorting & scoped bulk actions:**
+  - Added clickable progress counters (`⏳ pending`, `✓ accepted`, `✕ rejected`) to track review progress and quickly filter by status.
+  - Added change sub-type filters (`All types`, `Text replacement`, `Formatting / marks`) so text edits and colleague formatting/marks can be reviewed independently.
+  - Added author filter (with colour-coded author badges) and sorting (`Document order`, `Author`, `Pending first`).
+  - Added scoped bulk action buttons (`Accept shown (N)` / `Reject shown (N)`) to accept or reject only the currently filtered slice of changes.
+
 ## [1.5.0] - 2026-12-04
 ### Added
 - **Collision-free author colour allocator + manual colour picker:** authors in both local (solo) and live P2P sessions are now guaranteed distinct colours via deterministic sorted allocation (`buildAuthorColorMap`). Clicking the colour dot on any author filter pill opens a 10-colour palette to customise an author's colour (persisted in `yMeta` / JSON v2.0 and synced live across P2P peers).
