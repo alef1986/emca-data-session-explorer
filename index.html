@@ -454,7 +454,17 @@
                             {{ mergeChangesSummary.total === 0 ? t('merge_no_changes') : t('merge_no_matching_changes') }}
                         </div>
 
-                        <div v-for="ch in filteredMergeChanges" :key="ch.id" class="p-2.5 rounded-lg border text-xs flex flex-col gap-1.5 transition-all shadow-2xs" :class="ch.status === 'accepted' ? 'border-emerald-300 bg-emerald-50/40' : (ch.status === 'rejected' ? 'border-rose-300 bg-rose-50/40 opacity-70' : 'border-gray-200 bg-white')">
+                        <div
+                            v-for="ch in filteredMergeChanges"
+                            :key="ch.id"
+                            @click="scrollToMergeChange(ch)"
+                            class="p-2.5 rounded-lg border text-xs flex flex-col gap-1.5 transition-all shadow-2xs cursor-pointer hover:border-purple-300"
+                            :class="[
+                                ch.status === 'accepted' ? 'border-emerald-300 bg-emerald-50/40' : (ch.status === 'rejected' ? 'border-rose-300 bg-rose-50/40 opacity-75' : 'border-gray-200 bg-white'),
+                                activeMergeChangeId === ch.id ? 'ring-2 ring-purple-400 border-purple-400' : ''
+                            ]"
+                            :title="t('merge_click_to_preview')"
+                        >
                             <div class="flex items-center justify-between gap-1">
                                 <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
                                     <span
@@ -462,8 +472,9 @@
                                         :style="{ backgroundColor: getMergeAuthorColor(ch.sourceAuthor).softBg, color: getMergeAuthorColor(ch.sourceAuthor).text, borderColor: getMergeAuthorColor(ch.sourceAuthor).hex + '44' }"
                                         :title="ch.sourceFileName"
                                     >#{{ ch.sourceFileIndex }} {{ ch.sourceAuthor }}</span>
-                                    <span v-if="ch.type === 'transcript'" class="font-mono text-gray-600 font-bold shrink-0">{{ t('diff_line', { line: ch.lineNumber }) }}</span>
+                                    <span v-if="ch.lineNumber" class="font-mono text-gray-600 font-bold shrink-0">{{ t('diff_line', { line: ch.lineNumber }) }}</span>
                                     <span v-if="ch.diffType === 'mark_transplant'" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-100 text-indigo-700 shrink-0">{{ t('diff_mark_transplant') }}</span>
+                                    <span v-if="ch.approximateMatch" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 shrink-0">{{ t('merge_approximate_match') }}</span>
                                     <span v-if="ch.unanchored" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 shrink-0">{{ t('merge_unanchored_comment') }}</span>
                                 </div>
                                 <span class="px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0" :class="ch.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' : (ch.status === 'rejected' ? 'bg-rose-100 text-rose-800' : 'bg-gray-100 text-gray-600')">
@@ -495,10 +506,10 @@
                             </div>
 
                             <div class="flex items-center justify-end gap-1.5 pt-1 border-t border-gray-100">
-                                <button @click="rejectChange(ch.id)" class="px-2 py-0.5 rounded text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer" :class="ch.status === 'rejected' ? 'bg-rose-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-rose-50 hover:text-rose-600'">
+                                <button @click.stop="rejectChange(ch.id)" class="px-2 py-0.5 rounded text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer" :class="ch.status === 'rejected' ? 'bg-rose-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-rose-50 hover:text-rose-600'">
                                     <span>✕</span><span>{{ t('merge_reject') }}</span>
                                 </button>
-                                <button @click="acceptChange(ch.id)" class="px-2 py-0.5 rounded text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer" :class="ch.status === 'accepted' ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-emerald-50 hover:text-emerald-600'">
+                                <button @click.stop="acceptChange(ch.id)" class="px-2 py-0.5 rounded text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer" :class="ch.status === 'accepted' ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-emerald-50 hover:text-emerald-600'">
                                     <span>✓</span><span>{{ t('merge_accept') }}</span>
                                 </button>
                             </div>
@@ -1039,17 +1050,27 @@
                         <div ref="transcriptScrollRef" class="overflow-y-auto flex-1 pr-3">
                             <div ref="editorRef" class="w-full h-full text-gray-800 select-text has-comment-decorations" :class="{ 'disable-timecode-cursor': !seekOnClick }" spellcheck="false"></div>
                         </div>
-                        <div v-if="minimapMarkers.length > 0" class="emca-minimap" :title="t('minimap_title')">
-                            <button
-                                v-for="marker in minimapMarkers"
-                                :key="marker.id"
-                                type="button"
-                                @click.stop="jumpFromMinimap(marker.id)"
-                                class="emca-minimap-tick"
-                                :class="{ 'emca-minimap-tick-active': activeCommentId === marker.id }"
-                                :style="{ top: marker.percent + '%', backgroundColor: marker.color, '--tick-color': marker.color }"
-                                :title="marker.tooltip"
-                            ></button>
+                        <div v-if="minimapLanes.length > 0" class="emca-minimap-lanes" :title="t('minimap_title')">
+                            <div
+                                v-for="lane in minimapLanes"
+                                :key="lane.author"
+                                class="emca-minimap-lane"
+                                :title="lane.author"
+                            >
+                                <div class="emca-minimap-lane-dot" :style="{ backgroundColor: lane.color }"></div>
+                                <div class="emca-minimap-lane-track">
+                                    <button
+                                        v-for="marker in lane.markers"
+                                        :key="marker.id"
+                                        type="button"
+                                        @click.stop="jumpFromMinimap(marker.id)"
+                                        class="emca-minimap-tick"
+                                        :class="{ 'emca-minimap-tick-active': activeCommentId === marker.id }"
+                                        :style="{ top: marker.percent + '%', backgroundColor: marker.color, '--tick-color': marker.color }"
+                                        :title="marker.tooltip"
+                                    ></button>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1102,6 +1123,18 @@
                             >
                                 <span>{{ t('filter_all_authors') }}</span>
                                 <span class="opacity-75">({{ commentsList.length }})</span>
+                            </button>
+                            <button
+                                v-if="discussionCommentsCount > 0"
+                                type="button"
+                                @click="commentAuthorFilter = (commentAuthorFilter === '__discussions__' ? 'all' : '__discussions__')"
+                                class="px-2 py-0.5 rounded-full text-[11px] font-medium border transition-all cursor-pointer flex items-center gap-1"
+                                :class="commentAuthorFilter === '__discussions__' ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs' : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'"
+                                :title="t('filter_discussions')"
+                            >
+                                <span>💬</span>
+                                <span>{{ t('filter_discussions') }}</span>
+                                <span class="opacity-80">({{ discussionCommentsCount }})</span>
                             </button>
                             <div
                                 v-for="authorObj in commentAuthorsList"
@@ -1182,7 +1215,7 @@
                     <!-- Список комментариев -->
                     <div v-else class="flex-1 overflow-y-auto pr-1 space-y-3">
                         <div v-if="filteredCommentsList.length === 0" class="text-center text-xs text-gray-400 py-6">
-                            {{ t('no_comments_for_author') }}
+                            {{ commentAuthorFilter === '__discussions__' ? t('no_discussion_comments') : t('no_comments_for_author') }}
                         </div>
                         <div 
                             v-for="comment in filteredCommentsList" 

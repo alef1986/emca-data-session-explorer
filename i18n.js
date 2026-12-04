@@ -195,7 +195,11 @@ export const dictionary = {
         merge_sort_pending: 'Сорт.: сначала необработанные',
         merge_accept_shown: 'Принять показанные ({n})',
         merge_reject_shown: 'Отклонить показанные ({n})',
-        merge_no_matching_changes: 'Нет изменений по выбранным фильтрам.'
+        merge_no_matching_changes: 'Нет изменений по выбранным фильтрам.',
+        filter_discussions: 'Дискуссии',
+        no_discussion_comments: 'Нет комментариев с ответами',
+        merge_approximate_match: 'Приблизительная привязка',
+        merge_click_to_preview: 'Нажмите, чтобы перейти к этому месту в тексте'
     },
     en: {
         start_subtitle: 'Select session mode',
@@ -393,7 +397,11 @@ export const dictionary = {
         merge_sort_pending: 'Sort: Pending first',
         merge_accept_shown: 'Accept shown ({n})',
         merge_reject_shown: 'Reject shown ({n})',
-        merge_no_matching_changes: 'No changes match the selected filters.'
+        merge_no_matching_changes: 'No changes match the selected filters.',
+        filter_discussions: 'Discussions',
+        no_discussion_comments: 'No comments with replies yet',
+        merge_approximate_match: 'Approximate match',
+        merge_click_to_preview: 'Click to jump to this spot in the transcript'
     }
 };
 

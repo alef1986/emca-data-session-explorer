@@ -395,20 +395,20 @@ export const findAnchorInDoc = (pmDoc, anchor, prebuiltIndex = null) => {
                 return distA - distB;
             });
             const best = timecodeCandidates[0];
-            return { from: best.from, to: best.to };
+            return { from: best.from, to: best.to, approximate: false };
         }
     }
 
     // Pass 2: Global exact text + context fallback
     if (candidates.length === 1) {
-        return { from: candidates[0].from, to: candidates[0].to };
+        return { from: candidates[0].from, to: candidates[0].to, approximate: false };
     }
     if (candidates.length > 1) {
         candidates.sort((a, b) => b.contextScore - a.contextScore);
         const topCand = candidates[0];
         const secondCand = candidates[1];
         if (topCand.contextScore > 0 && !(topCand.contextScore === secondCand?.contextScore && topCand.contextScore < 4)) {
-            return { from: topCand.from, to: topCand.to };
+            return { from: topCand.from, to: topCand.to, approximate: false };
         }
     }
 
@@ -447,13 +447,13 @@ export const findAnchorInDoc = (pmDoc, anchor, prebuiltIndex = null) => {
                     anchor
                 );
                 if (fuzzyInTc && fuzzyInTc.score >= 0.4) {
-                    return { from: fuzzyInTc.from, to: fuzzyInTc.to };
+                    return { from: fuzzyInTc.from, to: fuzzyInTc.to, approximate: fuzzyInTc.score < 0.98 };
                 }
             }
             const from = charIndex[tcSpan.firstIdx].pos;
             const to = charIndex[tcSpan.lastIdx].pos + 1;
             if (from < to && from >= 0 && to <= pmDoc.content.size) {
-                return { from, to };
+                return { from, to, approximate: true };
             }
         }
     }
@@ -462,7 +462,7 @@ export const findAnchorInDoc = (pmDoc, anchor, prebuiltIndex = null) => {
     if (targetWords.length >= 2) {
         const globalFuzzy = findFuzzyWordWindow(fullText, 0, targetWords, charIndex, pmDoc, anchor);
         if (globalFuzzy && globalFuzzy.score >= 0.62) {
-            return { from: globalFuzzy.from, to: globalFuzzy.to };
+            return { from: globalFuzzy.from, to: globalFuzzy.to, approximate: true };
         }
     }
 
@@ -628,6 +628,10 @@ export const detectCrossBaselineChanges = ({ tempEditorK, tempEditor1, baseCharI
                     processedCommentIds.add(commentId);
                     const targetRange = findAnchorInDoc(tempEditor1.state.doc, anchor, baseCharIndex);
                     const commentObj = kCommentsMap.get(commentId) || { id: commentId, text: anchor.text, quote: anchor.text, author: fileK.author };
+                    let pIndex = null;
+                    if (targetRange) {
+                        try { pIndex = tempEditor1.state.doc.resolve(targetRange.from).index(0); } catch (_) {}
+                    }
                     crossChanges.push({
                         id: `c_${fIdx}_${commentId}`,
                         type: 'comment',
@@ -635,12 +639,15 @@ export const detectCrossBaselineChanges = ({ tempEditorK, tempEditor1, baseCharI
                         sourceFileIndex: fIdx + 1,
                         sourceFileName: fileK.name,
                         sourceAuthor: commentObj.author || fileK.author,
+                        paragraphIndex: pIndex,
+                        lineNumber: pIndex !== null ? pIndex + 1 : null,
                         commentId,
                         commentObj,
                         quote: commentObj.quote || anchor.text || '',
                         text: commentObj.text || '',
                         anchor,
                         targetRange,
+                        approximateMatch: Boolean(targetRange?.approximate),
                         unanchored: !targetRange,
                         status: 'pending'
                     });
@@ -676,6 +683,7 @@ export const detectCrossBaselineChanges = ({ tempEditorK, tempEditor1, baseCharI
                         lineNumber,
                         anchor,
                         targetRange,
+                        approximateMatch: Boolean(targetRange?.approximate),
                         markType: anchor.markType,
                         attrs: anchor.attrs,
                         baseText: '',
@@ -1174,7 +1182,7 @@ export const initMergeEditorWorkflow = async ({ mergeFiles, previewElement, t = 
         const isCrossBaseline = Boolean(!file1.transcriptId || !fileK.transcriptId || file1.transcriptId !== fileK.transcriptId);
 
         if (!isCrossBaseline) {
-            const fileChanges = detectFileChanges(kParagraphs, kComments, fileK, fIdx, baseParagraphs, baseCommentsMap);
+            const rawFileChanges = detectFileChanges(kParagraphs, kComments, fileK, fIdx, baseParagraphs, baseCommentsMap);
             const kAnchors = extractAnchoredAnnotations(tempEditorK.state.doc);
             const kCommentAnchors = new Map();
             for (const a of kAnchors) {
@@ -1183,10 +1191,31 @@ export const initMergeEditorWorkflow = async ({ mergeFiles, previewElement, t = 
                 }
             }
 
-            const textDiffParagraphIndices = new Set();
-            for (const ch of fileChanges) {
+            // Build map of existing baseline commentId -> paragraphIndex for click-to-scroll on replies/edits
+            const baseCommentParagraphs = new Map();
+            tempEditor1.state.doc.descendants((node, pos) => {
+                if (!node.isText || !node.marks) return;
+                for (const m of node.marks) {
+                    if (m.type.name === 'comment' && m.attrs?.commentId && !baseCommentParagraphs.has(m.attrs.commentId)) {
+                        try {
+                            baseCommentParagraphs.set(m.attrs.commentId, tempEditor1.state.doc.resolve(pos).index(0));
+                        } catch (_) {}
+                    }
+                }
+            });
+
+            // Collect paragraphs whose text OR formatting diverged so formatting marks are extracted additively
+            const formatExtractParagraphIndices = new Set();
+            const fileChanges = [];
+            for (const ch of rawFileChanges) {
+                if (ch.type === 'transcript' && ch.diffType === 'format') {
+                    // Do NOT emit destructive paragraph replacement for pure formatting diffs;
+                    // individual formatting marks will be extracted additively below.
+                    formatExtractParagraphIndices.add(ch.paragraphIndex);
+                    continue;
+                }
                 if (ch.type === 'transcript' && ch.diffType === 'text') {
-                    textDiffParagraphIndices.add(ch.paragraphIndex);
+                    formatExtractParagraphIndices.add(ch.paragraphIndex);
                 } else if (ch.type === 'comment' && ch.isNew && ch.commentId) {
                     const anchor = kCommentAnchors.get(ch.commentId) || (ch.quote ? {
                         markType: 'comment',
@@ -1200,18 +1229,29 @@ export const initMergeEditorWorkflow = async ({ mergeFiles, previewElement, t = 
                     if (anchor) {
                         ch.anchor = anchor;
                         ch.targetRange = findAnchorInDoc(tempEditor1.state.doc, anchor, baseCharIndex);
-                        if (!ch.targetRange) ch.unanchored = true;
+                        if (ch.targetRange) {
+                            ch.approximateMatch = Boolean(ch.targetRange.approximate);
+                            try {
+                                ch.paragraphIndex = tempEditor1.state.doc.resolve(ch.targetRange.from).index(0);
+                                ch.lineNumber = ch.paragraphIndex + 1;
+                            } catch (_) {}
+                        } else {
+                            ch.unanchored = true;
+                        }
                     }
+                } else if ((ch.type === 'comment' || ch.type === 'reply') && ch.commentId && baseCommentParagraphs.has(ch.commentId)) {
+                    ch.paragraphIndex = baseCommentParagraphs.get(ch.commentId);
+                    ch.lineNumber = ch.paragraphIndex + 1;
                 }
+                fileChanges.push(ch);
             }
 
-            // Also extract colleague formatting (bold/underline/textColor) on paragraphs whose text diverged
-            // so the user can transplant formatting without overwriting their own text edits
+            // Extract colleague formatting (bold/underline/textColor) additively without overwriting local marks or text
             const extraFormatTransplants = [];
-            if (textDiffParagraphIndices.size > 0) {
+            if (formatExtractParagraphIndices.size > 0) {
                 for (const anchor of kAnchors) {
                     if (!['textColor', 'bold', 'underline'].includes(anchor.markType)) continue;
-                    if (anchor.paragraphIndex == null || !textDiffParagraphIndices.has(anchor.paragraphIndex)) continue;
+                    if (anchor.paragraphIndex == null || !formatExtractParagraphIndices.has(anchor.paragraphIndex)) continue;
                     const targetRange = findAnchorInDoc(tempEditor1.state.doc, anchor, baseCharIndex);
                     if (!targetRange) continue;
 
@@ -1241,6 +1281,7 @@ export const initMergeEditorWorkflow = async ({ mergeFiles, previewElement, t = 
                             lineNumber: pIndex + 1,
                             anchor,
                             targetRange,
+                            approximateMatch: Boolean(targetRange.approximate),
                             markType: anchor.markType,
                             attrs: anchor.attrs,
                             baseText: '',

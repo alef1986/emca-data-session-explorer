@@ -310,8 +310,11 @@ export const setEditorActiveSegmentTime = (editor, time, enabled = true) => {
 
 export const COMMENT_DECORATION_PLUGIN_KEY = new PluginKey('commentHighlightDecorator');
 
-const buildCommentDecorations = (doc, { activeCommentId = null, authorFilter = 'all', commentAuthors = {}, authorColorMap = null } = {}) => {
+const buildCommentDecorations = (doc, { activeCommentId = null, authorFilter = 'all', commentAuthors = {}, authorColorMap = null, discussionCommentIds = null } = {}) => {
     if (!doc) return DecorationSet.empty;
+
+    const isDiscussionMode = authorFilter === '__discussions__';
+    const hasDiscussion = (id) => discussionCommentIds instanceof Set ? discussionCommentIds.has(id) : false;
 
     const decos = [];
     doc.descendants((node, pos) => {
@@ -325,8 +328,13 @@ const buildCommentDecorations = (doc, { activeCommentId = null, authorFilter = '
             if (activeMatch) chosenMark = activeMatch;
         }
         if ((!activeCommentId || chosenMark.attrs.commentId !== activeCommentId) && authorFilter && authorFilter !== 'all') {
-            const filterMatch = commentMarks.find(m => (commentAuthors[m.attrs.commentId] || 'Anonymous') === authorFilter);
-            if (filterMatch) chosenMark = filterMatch;
+            if (isDiscussionMode) {
+                const discMatch = commentMarks.find(m => hasDiscussion(m.attrs.commentId));
+                if (discMatch) chosenMark = discMatch;
+            } else {
+                const filterMatch = commentMarks.find(m => (commentAuthors[m.attrs.commentId] || 'Anonymous') === authorFilter);
+                if (filterMatch) chosenMark = filterMatch;
+            }
         }
 
         const cId = chosenMark.attrs.commentId;
@@ -336,6 +344,10 @@ const buildCommentDecorations = (doc, { activeCommentId = null, authorFilter = '
         const classes = ['emca-comment-colored'];
         if (activeCommentId && cId === activeCommentId) {
             classes.push('emca-comment-active');
+        } else if (isDiscussionMode) {
+            if (!hasDiscussion(cId)) {
+                classes.push('emca-comment-dimmed');
+            }
         } else if (authorFilter && authorFilter !== 'all' && author !== authorFilter) {
             classes.push('emca-comment-dimmed');
         }
@@ -364,6 +376,7 @@ export const CommentHighlightDecorator = Extension.create({
                             authorFilter: 'all',
                             commentAuthors: {},
                             authorColorMap: null,
+                            discussionCommentIds: null,
                             decorations: DecorationSet.empty
                         };
                     },
@@ -376,12 +389,14 @@ export const CommentHighlightDecorator = Extension.create({
                         const authorFilter = meta && meta.authorFilter !== undefined ? meta.authorFilter : prevState.authorFilter;
                         const commentAuthors = meta && meta.commentAuthors !== undefined ? meta.commentAuthors : prevState.commentAuthors;
                         const authorColorMap = meta && meta.authorColorMap !== undefined ? meta.authorColorMap : prevState.authorColorMap;
+                        const discussionCommentIds = meta && meta.discussionCommentIds !== undefined ? meta.discussionCommentIds : prevState.discussionCommentIds;
 
                         const decorations = buildCommentDecorations(newEditorState.doc, {
                             activeCommentId,
                             authorFilter,
                             commentAuthors,
-                            authorColorMap
+                            authorColorMap,
+                            discussionCommentIds
                         });
 
                         return {
@@ -389,6 +404,7 @@ export const CommentHighlightDecorator = Extension.create({
                             authorFilter,
                             commentAuthors,
                             authorColorMap,
+                            discussionCommentIds,
                             decorations
                         };
                     }
@@ -403,13 +419,14 @@ export const CommentHighlightDecorator = Extension.create({
     }
 });
 
-export const updateEditorCommentDecorations = (editor, { activeCommentId, authorFilter, commentAuthors, authorColorMap = null }) => {
+export const updateEditorCommentDecorations = (editor, { activeCommentId, authorFilter, commentAuthors, authorColorMap = null, discussionCommentIds = null }) => {
     if (!editor || !editor.view || editor.isDestroyed) return;
     const tr = editor.state.tr.setMeta(COMMENT_DECORATION_PLUGIN_KEY, {
         activeCommentId,
         authorFilter,
         commentAuthors,
-        authorColorMap
+        authorColorMap,
+        discussionCommentIds
     });
     editor.view.dispatch(tr);
 };

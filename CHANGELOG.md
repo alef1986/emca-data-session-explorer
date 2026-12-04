@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-04
+### Added
+- **Multi-column comments minimap:** each author now gets a dedicated vertical lane alongside the transcript scrollbar with a colour-coded header dot so dense annotations from one researcher never obscure another's.
+- **Discussions filter (`💬 Discussions`):** filter the comments panel, minimap, and transcript highlights to show only comment threads that contain replies.
+- **Click-to-scroll & live target highlight in Offline Merge Workspace:** clicking any change card (or accepting/rejecting it) scrolls the transcript preview straight to the affected paragraph or comment span and highlights it so you can immediately compare accepted vs. rejected states.
+- **Additive formatting merge & approximate-match indicator:** pure formatting diffs (`bold`, `underline`, `textColor`) are now merged additively as mark transplants instead of overwriting entire paragraphs (preserving local marks/comments on the same paragraph), and fuzzy/timecode-anchored fallbacks display an `Approximate match` badge.
+
+### Changed
+- Updated `README.md` and `ARCHITECTURE.md` to reflect the modular ES architecture, Offline Multi-JSON Merger, cross-baseline transplant engine, multi-column minimap, playback speed control, and `/ice-config` TURN integration.
+
 ## [1.6.0] - 2026-12-04
 ### Added
 - **Offline Merger filtering, sorting & scoped bulk actions:**

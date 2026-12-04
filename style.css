@@ -178,3 +178,54 @@
     box-shadow: 0 0 0 1.5px #ffffff, 0 0 0 3px var(--tick-color, #d97706);
     z-index: 10;
 }
+
+/* Multi-column comment minimap (one lane per author) */
+.emca-minimap-lanes {
+    display: flex;
+    flex-direction: row;
+    flex-shrink: 0;
+    height: 100%;
+    background-color: #f8fafc;
+    border-left: 1px solid #e2e8f0;
+    border-radius: 0 6px 6px 0;
+    user-select: none;
+    overflow: hidden;
+}
+
+.emca-minimap-lane {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 13px;
+    height: 100%;
+    border-right: 1px solid #e2e8f0;
+    position: relative;
+}
+
+.emca-minimap-lane:last-child {
+    border-right: none;
+}
+
+.emca-minimap-lane-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    margin: 4px 0 3px 0;
+    flex-shrink: 0;
+    opacity: 0.9;
+}
+
+.emca-minimap-lane-track {
+    position: relative;
+    flex: 1;
+    width: 100%;
+}
+
+/* Active target highlight in Merge Workspace preview */
+.merge-active-target {
+    background-color: rgba(168, 85, 247, 0.14) !important;
+    outline: 2px solid #9333ea;
+    outline-offset: 2px;
+    border-radius: 4px;
+    transition: background-color 0.2s ease, outline-color 0.2s ease;
+}

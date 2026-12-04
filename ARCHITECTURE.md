@@ -1,35 +1,31 @@
 # System Architecture
 
-EMCA Data Session Explorer is built on a **local-first, buildless architecture**, prioritizing data sovereignty, real-time collaboration, and zero-dependency deployment.
+EMCA Data Session Explorer is built on a **local-first, buildless native ES-module architecture**, prioritising data sovereignty, real-time P2P collaboration, and zero-build deployment.
 
 ## Core Technologies
 * **UI Framework:** Vue 3 (Composition API) loaded via ESM.
-* **Media Rendering:** WaveSurfer.js (v7) with Regions and Spectrogram plugins (Web Audio API), supporting native `<video>` element binding.
-* **Rich Text Engine:** Tiptap & ProseMirror (via ESM) for continuous text editing, dynamic text coloring, and embedded comment marks.
-* **Collaboration Engine:** Yjs (CRDT - Conflict-free Replicated Data Types) and `y-webrtc`.
-* **Local Storage:** IndexedDB (via `y-indexeddb`) for robust, offline-capable autosaving.
-* **Document Generation:** `docx` ESM library for client-side MS Word generation.
-* **Styling:** Tailwind CSS (via CDN).
+* **Media Rendering:** WaveSurfer.js (v7) with Regions and Spectrogram plugins (Web Audio API), supporting native `<video>` binding and pitch-preserved playback rate control (`0.5x` – `2x`).
+* **Rich Text Engine:** Tiptap & ProseMirror (via ESM) with custom marks (`TimecodeMark`, `CommentMark`, `TextColorMark`) and native `DecorationSet` plugins (`ActiveSegmentHighlight`, `CommentHighlightDecorator`) plus `ReadOnlyTextLock`.
+* **Collaboration Engine:** Yjs (CRDT) and `y-webrtc` with IndexedDB persistence (`y-indexeddb`).
+* **Document Generation:** `docx` ESM library for client-side MS Word (`.docx`) export with marginal comments and EMCA line numbering.
+* **Styling:** Tailwind CSS (via CDN) and custom `style.css`.
 
-## Network Topology & P2P Synchronization
-The application utilizes a **Full Mesh WebRTC Topology**. 
+## Module Structure
+The codebase is organised into a thin Vue 3 coordinator (`app.js`) delegating domain logic to native ES modules under `js/`:
+* `js/utils.js` — `APP_VERSION`, deterministic collision-free author colour allocator (`buildAuthorColorMap`), comment CRUD helpers, and encoding utilities.
+* `js/parsers.js` — VTT/SRT/Whisper JSON parsers, HTML entity decoding, sentence-boundary paragraph formatting, and speaker anonymisation.
+* `js/editor.js` — Tiptap marks, `ReadOnlyTextLock`, `ActiveSegmentHighlight` (`DecorationSet`), `CommentHighlightDecorator` (`DecorationSet` for per-author colours, persistent active highlight, and author/discussion filtering), and editor factory.
+* `js/player.js` — WaveSurfer initialisation, Spectrogram/Regions wiring, pointer/wheel pan-and-zoom interaction, and Picture-in-Picture controls.
+* `js/network.js` — WebRTC provider setup, signaling health checks, STUN/TURN ICE server builder with automatic `/ice-config` discovery, and IndexedDB session persistence.
+* `js/merger.js` — Offline Multi-JSON Merger, live P2P proposal workflow, 4-tier anchor resolution (`findAnchorInDoc`: exact timecoded -> exact context -> timecode-overlap + bigram Dice fuzzy match -> global fuzzy match), and additive mark transplantation.
+* `js/exporter.js` — Session JSON v2.0 and MS Word (`.docx`) exporters.
 
-When multiple researchers join a room, each browser establishes a direct, end-to-end encrypted (DTLS/SCTP) tunnel with every other participant. 
-* **Data Flow:** The application's state (continuous transcript text, speaker names, text colors, overlapping comments, loop regions) is managed by `Y.Doc`. Changes are synchronized directly between peers via the WebRTC data channels in real-time.
-* **Media:** Audio/Video files are intentionally *not* transmitted over the network. Each user must select the local media file on their machine.
+## Network Topology & P2P Synchronisation
+The application uses a **Full Mesh WebRTC Topology**.
+* **Data Flow:** Shared state (`emca-transcript` XmlFragment, `emca-comments`, `emca-meta`, `emca-proposals`) is managed in a `Y.Doc` and synchronised directly between peers over DTLS/SCTP data channels (with optional AES-GCM room password encryption).
+* **Media Isolation:** Audio and video files are never transmitted over the network; each participant loads the media file locally.
+* **Signaling & STUN/TURN:** The signaling server acts strictly as a WebRTC handshake broker and never touches transcript or media data. For production deployments behind strict NATs or VPNs, custom signaling servers protected by reverse-proxy `Origin` validation (e.g., Caddy) can expose an `/ice-config` endpoint issuing short-lived HMAC TURN credentials (Coturn) automatically consumed by `js/network.js`.
 
-## Offline Capabilities & CRDT Merging
-The application strictly enforces a local-first philosophy, utilizing CRDT mathematics to resolve asynchronous work:
-1. **Autosave:** All interactions are continuously persisted to the browser's IndexedDB. If a session drops or a browser is closed, work is safely restored upon reopening.
-2. **Offline Proposals:** Peers can work on the transcript completely offline, saving their state as a v2.0 JSON file (containing the encoded `_yjs_state`). Upon rejoining a session, they can propose this file. The host previews the merge, and `Y.applyUpdate` mathematically resolves the offline divergences (insertions, colored text, new comment replies) seamlessly without duplicating unchanged data.
-
-## Universal Parsing Pipeline
-The application natively handles complex transcript formats without backend processing. Incoming files (`.vtt`, `.srt`, `.json`) are parsed, stripped of HTML artifacts, and chronologically flattened. Speaker overlaps (e.g., overlapping start/end times in MS Teams VTTs) are automatically detected and formatted with conversational analysis overlap markers (`⌈`) to ensure accurate representation in the continuous rich-text document.
-
-## Signaling Server & STUN/TURN
-To establish the P2P WebRTC tunnels across different networks and NATs, the application requires initial metadata exchange (Session Description Protocol/ICE candidates).
-
-1. **Signaling Server:** 
-   * The signaling server acts *only* as a temporary handshake broker. It routes the initial connection requests but **does not touch, read, or proxy the actual JSON data or media**.
-   * *Deployment:* Public signaling servers (like `signaling.yjs.dev`) are for testing only and are often overloaded. For production, it is strictly required to deploy a custom `y-webrtc` signaling server behind a reverse proxy (e.g., Nginx, Caddy) using strict `Origin` header validation.
-2. **STUN Servers:** The application is hardcoded to use public Google and Cloudflare STUN servers to resolve external IP addresses for successful NAT traversal.
+## Offline Merging & Cross-Baseline Transplant
+1. **Autosave:** All session state is continuously persisted to IndexedDB (`y-indexeddb`).
+2. **Same-Baseline & Cross-Baseline Merging:** When combining multiple v2.0 `.json` files (or reviewing a guest's P2P proposal), files sharing a `transcriptId` support paragraph-level text diffs alongside additive formatting/comment transplants; files with mismatched `transcriptId`s avoid destructive CRDT duplication by projecting comments and formatting marks onto the target document via timecode and fuzzy text-context anchors.
