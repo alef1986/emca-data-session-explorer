@@ -179,7 +179,10 @@ export const dictionary = {
         playback_speed: 'Скорость воспроизведения',
         playback_speed_slower: 'Замедлить воспроизведение',
         playback_speed_faster: 'Ускорить воспроизведение',
-        playback_speed_reset: 'Сбросить скорость (1x)'
+        playback_speed_reset: 'Сбросить скорость (1x)',
+        change_author_color: 'Изменить цвет автора',
+        choose_author_color: 'Цвет для «{author}»',
+        author_color_auto: 'Авто'
     },
     en: {
         start_subtitle: 'Select session mode',
@@ -361,7 +364,10 @@ export const dictionary = {
         playback_speed: 'Playback speed',
         playback_speed_slower: 'Decrease playback speed',
         playback_speed_faster: 'Increase playback speed',
-        playback_speed_reset: 'Reset speed (1x)'
+        playback_speed_reset: 'Reset speed (1x)',
+        change_author_color: 'Change author colour',
+        choose_author_color: 'Colour for "{author}"',
+        author_color_auto: 'Auto'
     }
 };
 

@@ -1,7 +1,7 @@
 import { createApp, ref, computed, watch, nextTick, onUnmounted } from 'https://unpkg.com/vue@3/dist/vue.esm-browser.prod.js';
 import { dictionary, colorSwatches } from './i18n.js';
 import {
-    APP_VERSION, getAuthorColor, debounce,
+    APP_VERSION, AUTHOR_COLOR_PALETTE, normalizeAuthorKey, buildAuthorColorMap, resolveAuthorColor, debounce,
     copyToClipboard, formatTime, formatCommentTime,
     createCommentAtSelection, deleteCommentMarkAndData, saveCommentText,
     addCommentReply, deleteCommentReply, mergeCommentsData
@@ -128,6 +128,57 @@ createApp({
         const minimapMarkers = ref([]);
         let editorResizeObserver = null;
 
+        const authorColorPalette = AUTHOR_COLOR_PALETTE;
+        const customAuthorColors = ref({});
+        const colorPickerAuthor = ref(null);
+
+        const authorColorMap = computed(() => {
+            const names = [];
+            if (userName.value && userName.value.trim()) names.push(userName.value.trim());
+            for (const p of peersList.value) {
+                if (p?.name) names.push(p.name);
+            }
+            for (const c of commentsList.value) {
+                const author = (c?.author || 'Anonymous').trim() || 'Anonymous';
+                names.push(author);
+            }
+            return buildAuthorColorMap(names, customAuthorColors.value);
+        });
+
+        const getResolvedAuthorColor = (authorName) => {
+            return resolveAuthorColor(authorName, authorColorMap.value);
+        };
+
+        const hasCustomAuthorColor = (authorName) => {
+            const key = normalizeAuthorKey(authorName);
+            return Boolean(customAuthorColors.value && customAuthorColors.value[key]);
+        };
+
+        const toggleAuthorColorPicker = (authorName) => {
+            colorPickerAuthor.value = (colorPickerAuthor.value === authorName) ? null : authorName;
+        };
+
+        const setAuthorColorOverride = (authorName, hex) => {
+            const key = normalizeAuthorKey(authorName);
+            const next = { ...(customAuthorColors.value || {}), [key]: hex };
+            customAuthorColors.value = next;
+            if (yMeta) {
+                yMeta.set('authorColors', next);
+            }
+            colorPickerAuthor.value = null;
+        };
+
+        const resetAuthorColorOverride = (authorName) => {
+            const key = normalizeAuthorKey(authorName);
+            const next = { ...(customAuthorColors.value || {}) };
+            delete next[key];
+            customAuthorColors.value = next;
+            if (yMeta) {
+                yMeta.set('authorColors', next);
+            }
+            colorPickerAuthor.value = null;
+        };
+
         const commentAuthorsList = computed(() => {
             const counts = new Map();
             for (const c of commentsList.value) {
@@ -138,7 +189,7 @@ createApp({
                 .map(([name, count]) => ({
                     name,
                     count,
-                    color: getAuthorColor(name)
+                    color: getResolvedAuthorColor(name)
                 }))
                 .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
         });
@@ -336,7 +387,8 @@ createApp({
             updateEditorCommentDecorations(editor, {
                 activeCommentId: activeCommentId.value,
                 authorFilter: commentAuthorFilter.value,
-                commentAuthors
+                commentAuthors,
+                authorColorMap: authorColorMap.value
             });
         };
 
@@ -365,7 +417,7 @@ createApp({
                     const elTopInContent = elRect.top - containerRect.top + scrollTop;
                     const percent = Math.max(0.5, Math.min(98.5, (elTopInContent / scrollHeight) * 100));
                     const author = (c.author || 'Anonymous').trim() || 'Anonymous';
-                    const palette = getAuthorColor(author);
+                    const palette = getResolvedAuthorColor(author);
                     const snippet = (c.text || '').trim() || (c.quote || '').trim();
                     const tooltip = snippet ? `${author}: ${snippet.slice(0, 100)}` : author;
 
@@ -389,9 +441,16 @@ createApp({
             }
         });
 
-        watch([activeCommentId, commentAuthorFilter, commentsList], () => {
+        watch([activeCommentId, commentAuthorFilter, commentsList, authorColorMap], () => {
             syncCommentDecorations();
             nextTick(() => recomputeMinimapMarkers());
+            if (provider && provider.awareness) {
+                const currentLocal = provider.awareness.getLocalState()?.user;
+                const resolvedHex = getResolvedAuthorColor(userName.value).hex;
+                if (currentLocal && currentLocal.color !== resolvedHex) {
+                    provider.awareness.setLocalStateField('user', { ...currentLocal, color: resolvedHex });
+                }
+            }
         }, { deep: true });
 
         const initRichTextEditor = () => {
@@ -404,7 +463,7 @@ createApp({
                 try { editorResizeObserver.disconnect(); } catch (_) {}
                 editorResizeObserver = null;
             }
-            const deterministicColor = getAuthorColor(userName.value).hex;
+            const deterministicColor = getResolvedAuthorColor(userName.value).hex;
 
             const checkSelection = () => {
                 if (!editor) { isTextSelected.value = false; return; }
@@ -481,7 +540,7 @@ createApp({
                     customTurnUsername: customTurnUsername.value,
                     customTurnCredential: customTurnCredential.value,
                     userName: userName.value,
-                    userColor: getAuthorColor(userName.value).hex,
+                    userColor: getResolvedAuthorColor(userName.value).hex,
                     localJsonBuffer: localJsonBuffer.value,
                     onStatus: ({ status }) => {
                         if (status === 'connected') {
@@ -511,6 +570,12 @@ createApp({
                     isSyncedHandled = true;
 
                     try {
+                        const syncAuthorColorsFromMeta = () => {
+                            if (!yMeta) return;
+                            const saved = yMeta.get('authorColors');
+                            customAuthorColors.value = (saved && typeof saved === 'object') ? { ...saved } : {};
+                        };
+
                         const maps = setupSessionMaps({
                             ydoc,
                             onCommentsChange: () => updateCommentsFromYjs(),
@@ -518,11 +583,13 @@ createApp({
                                 const act = yProposals.get('active');
                                 activeProposal.value = act || null;
                                 if (!act && baselineSnapshot.value) baselineSnapshot.value = null;
-                            }
+                            },
+                            onMetaChange: () => syncAuthorColorsFromMeta()
                         });
                         yComments = maps.yComments;
                         yMeta = maps.yMeta;
                         yProposals = maps.yProposals;
+                        syncAuthorColorsFromMeta();
 
                         baselineSnapshot.value = null;
                         activeProposal.value = yProposals.get('active') || null;
@@ -1050,6 +1117,7 @@ createApp({
         const closePopups = () => {
             showPeersList.value = false;
             showHighlightPicker.value = false;
+            colorPickerAuthor.value = null;
         };
 
 
@@ -1243,7 +1311,9 @@ createApp({
             handleMergeFilesSelect, handleMergeFilesDrop, moveMergeFile, removeMergeFile, openMergeEditor,
             acceptChange, rejectChange, acceptAllChanges, rejectAllChanges, exitMergeMode, backToMergeFiles,
             saveMergedBaseline, filteredMergeChanges, mergeChangesSummary,
-            appVersion, getAuthorColor, commentAuthorFilter, commentAuthorsList, filteredCommentsList,
+            appVersion, authorColorPalette, getResolvedAuthorColor, hasCustomAuthorColor,
+            colorPickerAuthor, toggleAuthorColorPicker, setAuthorColorOverride, resetAuthorColorOverride,
+            commentAuthorFilter, commentAuthorsList, filteredCommentsList,
             transcriptScrollRef, minimapMarkers, jumpFromMinimap,
             playbackRate, playbackRateOptions, applyPlaybackRate, stepPlaybackRate, resetPlaybackRate
         };

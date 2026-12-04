@@ -3,7 +3,7 @@
  * Zero internal dependencies.
  */
 
-export const APP_VERSION = '1.4.0';
+export const APP_VERSION = '1.5.0';
 
 export const AUTHOR_COLOR_PALETTE = [
     { name: 'amber',   hex: '#d97706', bg: 'rgba(251, 191, 36, 0.28)', activeBg: 'rgba(251, 191, 36, 0.65)', softBg: '#fffbeb', text: '#92400e' },
@@ -18,15 +18,86 @@ export const AUTHOR_COLOR_PALETTE = [
     { name: 'cyan',    hex: '#0891b2', bg: 'rgba(6, 182, 212, 0.22)',  activeBg: 'rgba(6, 182, 212, 0.48)',  softBg: '#ecfeff', text: '#155e75' }
 ];
 
-export const getAuthorColor = (authorName) => {
-    const key = String(authorName || 'Anonymous').trim().toLowerCase();
+export const normalizeAuthorKey = (authorName) => {
+    return String(authorName || 'Anonymous').trim().toLowerCase() || 'anonymous';
+};
+
+const hashAuthorKey = (key) => {
     let hash = 2166136261;
     for (let i = 0; i < key.length; i++) {
         hash ^= key.charCodeAt(i);
         hash = Math.imul(hash, 16777619);
     }
-    const idx = (hash >>> 0) % AUTHOR_COLOR_PALETTE.length;
+    return hash >>> 0;
+};
+
+export const getAuthorColor = (authorName) => {
+    const key = normalizeAuthorKey(authorName);
+    const idx = hashAuthorKey(key) % AUTHOR_COLOR_PALETTE.length;
     return AUTHOR_COLOR_PALETTE[idx];
+};
+
+export const buildAuthorColorMap = (authorNames = [], customOverrides = {}) => {
+    const uniqueKeys = new Set();
+    for (const name of (authorNames || [])) {
+        if (name != null && String(name).trim() !== '') {
+            uniqueKeys.add(normalizeAuthorKey(name));
+        }
+    }
+    if (customOverrides && typeof customOverrides === 'object') {
+        for (const k of Object.keys(customOverrides)) {
+            if (k && customOverrides[k]) uniqueKeys.add(normalizeAuthorKey(k));
+        }
+    }
+
+    const sortedKeys = Array.from(uniqueKeys).sort();
+    const colorMap = new Map();
+    const usedIndices = new Set();
+    const paletteLen = AUTHOR_COLOR_PALETTE.length;
+
+    // Pass 1: apply explicit manual overrides first
+    for (const key of sortedKeys) {
+        const overrideVal = customOverrides?.[key];
+        if (!overrideVal) continue;
+        const idx = AUTHOR_COLOR_PALETTE.findIndex(
+            p => p.hex.toLowerCase() === String(overrideVal).toLowerCase() || p.name === overrideVal
+        );
+        if (idx !== -1) {
+            colorMap.set(key, AUTHOR_COLOR_PALETTE[idx]);
+            usedIndices.add(idx);
+        }
+    }
+
+    // Pass 2: collision-free deterministic allocation for remaining authors
+    for (const key of sortedKeys) {
+        if (colorMap.has(key)) continue;
+        const baseIdx = hashAuthorKey(key) % paletteLen;
+        let chosenIdx = baseIdx;
+        if (usedIndices.size < paletteLen) {
+            for (let step = 0; step < paletteLen; step++) {
+                const candidate = (baseIdx + step) % paletteLen;
+                if (!usedIndices.has(candidate)) {
+                    chosenIdx = candidate;
+                    break;
+                }
+            }
+        }
+        usedIndices.add(chosenIdx);
+        colorMap.set(key, AUTHOR_COLOR_PALETTE[chosenIdx]);
+    }
+
+    return colorMap;
+};
+
+export const resolveAuthorColor = (authorName, authorColorMap = null) => {
+    const key = normalizeAuthorKey(authorName);
+    if (authorColorMap instanceof Map && authorColorMap.has(key)) {
+        return authorColorMap.get(key);
+    }
+    if (authorColorMap && typeof authorColorMap === 'object' && authorColorMap[key]) {
+        return authorColorMap[key];
+    }
+    return getAuthorColor(authorName);
 };
 
 export const escapeHtml = (str) => {

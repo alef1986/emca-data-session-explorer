@@ -57,6 +57,10 @@ export const extractAnchoredAnnotations = (pmDoc) => {
             const rawEnd = tcMark && tcMark.attrs?.end != null ? parseFloat(tcMark.attrs.end) : null;
             const start = rawStart !== null && !isNaN(rawStart) ? rawStart : null;
             const end = rawEnd !== null && !isNaN(rawEnd) ? rawEnd : null;
+            let paragraphIndex = null;
+            try {
+                paragraphIndex = pmDoc.resolve(pos).index(0);
+            } catch (_) {}
 
             tokens.push({
                 pos,
@@ -64,6 +68,7 @@ export const extractAnchoredAnnotations = (pmDoc) => {
                 text: node.text,
                 start,
                 end,
+                paragraphIndex,
                 marks: node.marks || []
             });
         }
@@ -96,6 +101,7 @@ export const extractAnchoredAnnotations = (pmDoc) => {
                 end: currentSpan.end,
                 leftContext: leftText.slice(-25),
                 rightContext: rightText.slice(0, 25),
+                paragraphIndex: currentSpan.paragraphIndex,
                 from: currentSpan.from,
                 to: currentSpan.to
             });
@@ -132,7 +138,8 @@ export const extractAnchoredAnnotations = (pmDoc) => {
                         endPos: tok.endPos,
                         lastTokenIndex: idx,
                         start: tok.start,
-                        end: tok.end
+                        end: tok.end,
+                        paragraphIndex: tok.paragraphIndex
                     };
                 }
             } else {
@@ -179,89 +186,194 @@ export const buildDocCharIndex = (pmDoc) => {
     return { charIndex, fullText };
 };
 
+const normalizeWordToken = (w) => {
+    return String(w || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+};
+
+const wordPairSimilarity = (a, b) => {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    const minLen = Math.min(a.length, b.length);
+    const maxLen = Math.max(a.length, b.length);
+    if (maxLen === 0) return 0;
+    let prefix = 0;
+    while (prefix < minLen && a[prefix] === b[prefix]) prefix++;
+    if (prefix >= 3 && prefix / maxLen >= 0.6) return prefix / maxLen;
+    if (a.includes(b) || b.includes(a)) return minLen / maxLen;
+    // Character bigram Dice coefficient for typo resilience
+    if (a.length < 2 || b.length < 2) return 0;
+    const bigramsA = new Map();
+    for (let i = 0; i < a.length - 1; i++) {
+        const bg = a.slice(i, i + 2);
+        bigramsA.set(bg, (bigramsA.get(bg) || 0) + 1);
+    }
+    let matches = 0;
+    for (let i = 0; i < b.length - 1; i++) {
+        const bg = b.slice(i, i + 2);
+        const cnt = bigramsA.get(bg) || 0;
+        if (cnt > 0) {
+            matches++;
+            bigramsA.set(bg, cnt - 1);
+        }
+    }
+    return (2 * matches) / ((a.length - 1) + (b.length - 1));
+};
+
+const findFuzzyWordWindow = (sliceText, sliceOffset, targetWords, charIndex, pmDoc, anchor) => {
+    if (!sliceText || !Array.isArray(targetWords) || targetWords.length === 0) return null;
+
+    const sliceWords = [];
+    const wordRe = /[^\s]+/g;
+    let wm;
+    while ((wm = wordRe.exec(sliceText)) !== null) {
+        const norm = normalizeWordToken(wm[0]);
+        if (norm) {
+            sliceWords.push({
+                norm,
+                startIdx: sliceOffset + wm.index,
+                endIdx: sliceOffset + wm.index + wm[0].length
+            });
+        }
+    }
+    if (sliceWords.length === 0) return null;
+
+    const targetLen = targetWords.length;
+    const minWin = Math.max(1, targetLen - Math.max(1, Math.floor(targetLen * 0.35)));
+    const maxWin = Math.min(sliceWords.length, targetLen + Math.max(1, Math.ceil(targetLen * 0.4)));
+
+    let best = null;
+    for (let i = 0; i < sliceWords.length; i++) {
+        for (let wLen = minWin; wLen <= maxWin && i + wLen <= sliceWords.length; wLen++) {
+            const winSlice = sliceWords.slice(i, i + wLen);
+            let totalSim = 0;
+            const usedTarget = new Set();
+            for (const sw of winSlice) {
+                let bestW = 0;
+                let bestTIdx = -1;
+                for (let tIdx = 0; tIdx < targetLen; tIdx++) {
+                    if (usedTarget.has(tIdx)) continue;
+                    const sim = wordPairSimilarity(sw.norm, targetWords[tIdx]);
+                    if (sim > bestW) {
+                        bestW = sim;
+                        bestTIdx = tIdx;
+                    }
+                }
+                if (bestW >= 0.55 && bestTIdx !== -1) {
+                    usedTarget.add(bestTIdx);
+                    totalSim += bestW;
+                }
+            }
+            const score = (2 * totalSim) / (targetLen + wLen);
+            if (!best || score > best.score) {
+                best = {
+                    score,
+                    startIdx: winSlice[0].startIdx,
+                    endIdx: winSlice[winSlice.length - 1].endIdx
+                };
+            }
+        }
+    }
+
+    if (!best) return null;
+
+    let startEntry = null;
+    for (let k = best.startIdx; k < best.endIdx; k++) {
+        if (charIndex[k]?.pos != null) { startEntry = charIndex[k]; break; }
+    }
+    let endEntry = null;
+    for (let k = best.endIdx - 1; k >= best.startIdx; k--) {
+        if (charIndex[k]?.pos != null) { endEntry = charIndex[k]; break; }
+    }
+    if (!startEntry || !endEntry) return null;
+    const from = startEntry.pos;
+    const to = endEntry.pos + 1;
+    if (from >= to || from < 0 || to > pmDoc.content.size) return null;
+
+    return { from, to, score: best.score };
+};
+
 export const findAnchorInDoc = (pmDoc, anchor, prebuiltIndex = null) => {
-    if (!pmDoc || !anchor || !anchor.text || typeof anchor.text !== 'string') return null;
+    if (!pmDoc || !anchor) return null;
 
     const { charIndex, fullText } = prebuiltIndex || buildDocCharIndex(pmDoc);
     if (!fullText || charIndex.length === 0) return null;
 
-    const tokens = anchor.text.trim().split(/\s+/).filter(Boolean);
-    if (tokens.length === 0) return null;
+    const rawText = typeof anchor.text === 'string' ? anchor.text.trim() : '';
+    const tokens = rawText ? rawText.split(/\s+/).filter(Boolean) : [];
 
-    const patternStr = tokens.map(escapeRegex).join('\\s+');
-    let regex = new RegExp(patternStr, 'g');
-    let matchArr = [];
-    let m;
-    while ((m = regex.exec(fullText)) !== null) {
-        matchArr.push({ index: m.index, length: m[0].length });
-        if (regex.lastIndex === m.index) regex.lastIndex++;
-    }
-
-    if (matchArr.length === 0) {
-        regex = new RegExp(patternStr, 'gi');
+    // --- Exact text candidates ---
+    const candidates = [];
+    if (tokens.length > 0) {
+        const patternStr = tokens.map(escapeRegex).join('\\s+');
+        let regex = new RegExp(patternStr, 'g');
+        let matchArr = [];
+        let m;
         while ((m = regex.exec(fullText)) !== null) {
             matchArr.push({ index: m.index, length: m[0].length });
             if (regex.lastIndex === m.index) regex.lastIndex++;
         }
+
+        if (matchArr.length === 0) {
+            regex = new RegExp(patternStr, 'gi');
+            while ((m = regex.exec(fullText)) !== null) {
+                matchArr.push({ index: m.index, length: m[0].length });
+                if (regex.lastIndex === m.index) regex.lastIndex++;
+            }
+        }
+
+        for (const match of matchArr) {
+            const matchEnd = match.index + match.length;
+            let startEntry = null;
+            for (let k = match.index; k < matchEnd; k++) {
+                if (charIndex[k]?.pos != null) {
+                    startEntry = charIndex[k];
+                    break;
+                }
+            }
+            let endEntry = null;
+            for (let k = matchEnd - 1; k >= match.index; k--) {
+                if (charIndex[k]?.pos != null) {
+                    endEntry = charIndex[k];
+                    break;
+                }
+            }
+            if (!startEntry || !endEntry) continue;
+
+            const from = startEntry.pos;
+            const to = endEntry.pos + 1;
+            if (from >= to || from < 0 || to > pmDoc.content.size) continue;
+
+            let candStart = null;
+            let candEnd = null;
+            for (let k = match.index; k < matchEnd; k++) {
+                const entry = charIndex[k];
+                if (entry && entry.start != null) {
+                    if (candStart === null || entry.start < candStart) candStart = entry.start;
+                }
+                if (entry && entry.end != null) {
+                    if (candEnd === null || entry.end > candEnd) candEnd = entry.end;
+                }
+            }
+
+            const candLeft = fullText.slice(Math.max(0, match.index - 50), match.index);
+            const candRight = fullText.slice(matchEnd, matchEnd + 50);
+
+            const leftScore = getMatchingSuffixLength(anchor.leftContext, candLeft);
+            const rightScore = getMatchingPrefixLength(anchor.rightContext, candRight);
+            const contextScore = leftScore + rightScore;
+
+            candidates.push({
+                from,
+                to,
+                candStart,
+                candEnd,
+                contextScore
+            });
+        }
     }
 
-    if (matchArr.length === 0) return null;
-
-    const candidates = [];
-    for (const match of matchArr) {
-        const matchEnd = match.index + match.length;
-        let startEntry = null;
-        for (let k = match.index; k < matchEnd; k++) {
-            if (charIndex[k]?.pos != null) {
-                startEntry = charIndex[k];
-                break;
-            }
-        }
-        let endEntry = null;
-        for (let k = matchEnd - 1; k >= match.index; k--) {
-            if (charIndex[k]?.pos != null) {
-                endEntry = charIndex[k];
-                break;
-            }
-        }
-        if (!startEntry || !endEntry) continue;
-
-        const from = startEntry.pos;
-        const to = endEntry.pos + 1;
-        if (from >= to || from < 0 || to > pmDoc.content.size) continue;
-
-        let candStart = null;
-        let candEnd = null;
-        for (let k = match.index; k < matchEnd; k++) {
-            const entry = charIndex[k];
-            if (entry && entry.start != null) {
-                if (candStart === null || entry.start < candStart) candStart = entry.start;
-            }
-            if (entry && entry.end != null) {
-                if (candEnd === null || entry.end > candEnd) candEnd = entry.end;
-            }
-        }
-
-        const candLeft = fullText.slice(Math.max(0, match.index - 50), match.index);
-        const candRight = fullText.slice(matchEnd, matchEnd + 50);
-
-        const leftScore = getMatchingSuffixLength(anchor.leftContext, candLeft);
-        const rightScore = getMatchingPrefixLength(anchor.rightContext, candRight);
-        const contextScore = leftScore + rightScore;
-
-        candidates.push({
-            from,
-            to,
-            candStart,
-            candEnd,
-            contextScore
-        });
-    }
-
-    if (candidates.length === 0) return null;
-
-    // Pass 1: Timecode-constrained match
-    if (anchor.start != null && typeof anchor.start === 'number' && !isNaN(anchor.start)) {
+    // Pass 1: Timecode-constrained exact match
+    if (candidates.length > 0 && anchor.start != null && typeof anchor.start === 'number' && !isNaN(anchor.start)) {
         const winStart = anchor.start - 2.0;
         const winEnd = (anchor.end != null && !isNaN(anchor.end) ? anchor.end : anchor.start) + 2.0;
 
@@ -287,24 +399,74 @@ export const findAnchorInDoc = (pmDoc, anchor, prebuiltIndex = null) => {
         }
     }
 
-    // Pass 2: Global context fallback
+    // Pass 2: Global exact text + context fallback
     if (candidates.length === 1) {
         return { from: candidates[0].from, to: candidates[0].to };
     }
-
-    candidates.sort((a, b) => b.contextScore - a.contextScore);
-    const topCand = candidates[0];
-    const secondCand = candidates[1];
-
-    if (topCand.contextScore === 0) {
-        return null;
+    if (candidates.length > 1) {
+        candidates.sort((a, b) => b.contextScore - a.contextScore);
+        const topCand = candidates[0];
+        const secondCand = candidates[1];
+        if (topCand.contextScore > 0 && !(topCand.contextScore === secondCand?.contextScore && topCand.contextScore < 4)) {
+            return { from: topCand.from, to: topCand.to };
+        }
     }
 
-    if (topCand.contextScore === secondCand?.contextScore && topCand.contextScore < 4) {
-        return null;
+    // Pass 3: Timecode-overlap fallback (resilient when words/letters inside the segment were edited)
+    const targetWords = tokens.map(normalizeWordToken).filter(Boolean);
+    if (anchor.start != null && typeof anchor.start === 'number' && !isNaN(anchor.start)) {
+        const aStart = anchor.start;
+        const aEnd = (anchor.end != null && !isNaN(anchor.end) && anchor.end >= aStart) ? anchor.end : aStart;
+
+        const findTimecodeSpan = (tolerance) => {
+            let firstIdx = -1;
+            let lastIdx = -1;
+            for (let k = 0; k < charIndex.length; k++) {
+                const entry = charIndex[k];
+                if (!entry || entry.pos == null || entry.start == null) continue;
+                const eEnd = (entry.end != null && entry.end >= entry.start) ? entry.end : entry.start;
+                if (entry.start <= aEnd + tolerance && eEnd >= aStart - tolerance) {
+                    if (firstIdx === -1) firstIdx = k;
+                    lastIdx = k;
+                }
+            }
+            return firstIdx !== -1 ? { firstIdx, lastIdx } : null;
+        };
+
+        const tcSpan = findTimecodeSpan(0.15) || findTimecodeSpan(1.0);
+        if (tcSpan) {
+            if (targetWords.length > 0) {
+                const bufStart = Math.max(0, tcSpan.firstIdx - 30);
+                const bufEnd = Math.min(fullText.length, tcSpan.lastIdx + 31);
+                const fuzzyInTc = findFuzzyWordWindow(
+                    fullText.slice(bufStart, bufEnd),
+                    bufStart,
+                    targetWords,
+                    charIndex,
+                    pmDoc,
+                    anchor
+                );
+                if (fuzzyInTc && fuzzyInTc.score >= 0.4) {
+                    return { from: fuzzyInTc.from, to: fuzzyInTc.to };
+                }
+            }
+            const from = charIndex[tcSpan.firstIdx].pos;
+            const to = charIndex[tcSpan.lastIdx].pos + 1;
+            if (from < to && from >= 0 && to <= pmDoc.content.size) {
+                return { from, to };
+            }
+        }
     }
 
-    return { from: topCand.from, to: topCand.to };
+    // Pass 4: Global fuzzy word-window fallback (when timecodes are absent)
+    if (targetWords.length >= 2) {
+        const globalFuzzy = findFuzzyWordWindow(fullText, 0, targetWords, charIndex, pmDoc, anchor);
+        if (globalFuzzy && globalFuzzy.score >= 0.62) {
+            return { from: globalFuzzy.from, to: globalFuzzy.to };
+        }
+    }
+
+    return null;
 };
 export const applyTransplantedMarksToEditor = (editorInstance, markOperations) => {
     if (!editorInstance || !Array.isArray(markOperations) || markOperations.length === 0) return;
@@ -477,6 +639,7 @@ export const detectCrossBaselineChanges = ({ tempEditorK, tempEditor1, baseCharI
                         commentObj,
                         quote: commentObj.quote || anchor.text || '',
                         text: commentObj.text || '',
+                        anchor,
                         targetRange,
                         unanchored: !targetRange,
                         status: 'pending'
@@ -511,6 +674,7 @@ export const detectCrossBaselineChanges = ({ tempEditorK, tempEditor1, baseCharI
                         sourceAuthor: fileK.author,
                         paragraphIndex: pIndex,
                         lineNumber,
+                        anchor,
                         targetRange,
                         markType: anchor.markType,
                         attrs: anchor.attrs,
@@ -579,6 +743,59 @@ export const detectCrossBaselineChanges = ({ tempEditorK, tempEditor1, baseCharI
 
 
 
+const applyAcceptedTransplantsToEditor = (editorInstance, mergeChanges) => {
+    if (!editorInstance || !Array.isArray(mergeChanges) || mergeChanges.length === 0) return;
+
+    const existingCommentIds = new Set();
+    editorInstance.state.doc.descendants((node) => {
+        if (!node.isText || !node.marks) return;
+        for (const m of node.marks) {
+            if (m.type.name === 'comment' && m.attrs?.commentId) {
+                existingCommentIds.add(m.attrs.commentId);
+            }
+        }
+    });
+
+    let docCharIndex = null;
+    const resolveRange = (ch) => {
+        if (ch.anchor) {
+            if (!docCharIndex) docCharIndex = buildDocCharIndex(editorInstance.state.doc);
+            const dynamicRange = findAnchorInDoc(editorInstance.state.doc, ch.anchor, docCharIndex);
+            if (dynamicRange) return dynamicRange;
+        }
+        return ch.targetRange || null;
+    };
+
+    const markOperations = [];
+    for (const ch of mergeChanges) {
+        if (ch.status !== 'accepted') continue;
+        if (ch.type === 'transcript' && ch.diffType === 'mark_transplant') {
+            const targetRange = resolveRange(ch);
+            if (targetRange) {
+                markOperations.push({
+                    targetRange,
+                    markType: ch.markType,
+                    attrs: ch.attrs
+                });
+            }
+        } else if (ch.type === 'comment' && ch.commentId && !existingCommentIds.has(ch.commentId)) {
+            const targetRange = resolveRange(ch);
+            if (targetRange) {
+                existingCommentIds.add(ch.commentId);
+                markOperations.push({
+                    targetRange,
+                    markType: 'comment',
+                    attrs: { commentId: ch.commentId }
+                });
+            }
+        }
+    }
+
+    if (markOperations.length > 0) {
+        applyTransplantedMarksToEditor(editorInstance, markOperations);
+    }
+};
+
 export const rebuildMergePreview = ({ mergeEditorInstance, mergeBaseParagraphs, mergeChanges }) => {
     if (!mergeEditorInstance || !mergeBaseParagraphs) return;
     try {
@@ -608,26 +825,7 @@ export const rebuildMergePreview = ({ mergeEditorInstance, mergeBaseParagraphs, 
             content: content
         });
 
-        const markOperations = [];
-        for (const ch of mergeChanges) {
-            if (ch.status !== 'accepted') continue;
-            if (ch.type === 'transcript' && ch.diffType === 'mark_transplant' && ch.targetRange) {
-                markOperations.push({
-                    targetRange: ch.targetRange,
-                    markType: ch.markType,
-                    attrs: ch.attrs
-                });
-            } else if (ch.type === 'comment' && ch.targetRange) {
-                markOperations.push({
-                    targetRange: ch.targetRange,
-                    markType: 'comment',
-                    attrs: { commentId: ch.commentId }
-                });
-            }
-        }
-        if (markOperations.length > 0) {
-            applyTransplantedMarksToEditor(mergeEditorInstance, markOperations);
-        }
+        applyAcceptedTransplantsToEditor(mergeEditorInstance, mergeChanges);
     } catch (e) {
         console.error('Error rebuilding merge preview:', e);
     }
@@ -736,26 +934,7 @@ export const saveMergedBaseline = async ({ mergeFiles, mergeChanges, mergeBasePa
             content: finalContent
         });
 
-        const markOperations = [];
-        for (const ch of mergeChanges) {
-            if (ch.status !== 'accepted') continue;
-            if (ch.type === 'transcript' && ch.diffType === 'mark_transplant' && ch.targetRange) {
-                markOperations.push({
-                    targetRange: ch.targetRange,
-                    markType: ch.markType,
-                    attrs: ch.attrs
-                });
-            } else if (ch.type === 'comment' && ch.targetRange) {
-                markOperations.push({
-                    targetRange: ch.targetRange,
-                    markType: 'comment',
-                    attrs: { commentId: ch.commentId }
-                });
-            }
-        }
-        if (markOperations.length > 0) {
-            applyTransplantedMarksToEditor(finalEditor, markOperations);
-        }
+        applyAcceptedTransplantsToEditor(finalEditor, mergeChanges);
 
         finalEditor.destroy();
 
@@ -786,6 +965,18 @@ export const saveMergedBaseline = async ({ mergeFiles, mergeChanges, mergeBasePa
                 }
             }
         }
+
+        try {
+            if (file1.parsed?._yjs_state) {
+                const srcDoc = new Y.Doc();
+                Y.applyUpdate(srcDoc, base64ToUint8Array(file1.parsed._yjs_state));
+                const srcAuthorColors = srcDoc.getMap('emca-meta').get('authorColors');
+                if (srcAuthorColors && typeof srcAuthorColors === 'object') {
+                    finalMeta.set('authorColors', JSON.parse(JSON.stringify(srcAuthorColors)));
+                }
+                srcDoc.destroy();
+            }
+        } catch (_) {}
 
         const newTranscriptId = 'tr_' + Date.now();
         finalMeta.set('transcriptId', newTranscriptId);
@@ -911,7 +1102,83 @@ export const initMergeEditorWorkflow = async ({ mergeFiles, previewElement, t = 
 
         if (!isCrossBaseline) {
             const fileChanges = detectFileChanges(kParagraphs, kComments, fileK, fIdx, baseParagraphs, baseCommentsMap);
-            allDetectedChanges = allDetectedChanges.concat(fileChanges);
+            const kAnchors = extractAnchoredAnnotations(tempEditorK.state.doc);
+            const kCommentAnchors = new Map();
+            for (const a of kAnchors) {
+                if (a.markType === 'comment' && a.attrs?.commentId && !kCommentAnchors.has(a.attrs.commentId)) {
+                    kCommentAnchors.set(a.attrs.commentId, a);
+                }
+            }
+
+            const textDiffParagraphIndices = new Set();
+            for (const ch of fileChanges) {
+                if (ch.type === 'transcript' && ch.diffType === 'text') {
+                    textDiffParagraphIndices.add(ch.paragraphIndex);
+                } else if (ch.type === 'comment' && ch.isNew && ch.commentId) {
+                    const anchor = kCommentAnchors.get(ch.commentId) || (ch.quote ? {
+                        markType: 'comment',
+                        attrs: { commentId: ch.commentId },
+                        text: ch.quote,
+                        start: null,
+                        end: null,
+                        leftContext: '',
+                        rightContext: ''
+                    } : null);
+                    if (anchor) {
+                        ch.anchor = anchor;
+                        ch.targetRange = findAnchorInDoc(tempEditor1.state.doc, anchor, baseCharIndex);
+                        if (!ch.targetRange) ch.unanchored = true;
+                    }
+                }
+            }
+
+            // Also extract colleague formatting (bold/underline/textColor) on paragraphs whose text diverged
+            // so the user can transplant formatting without overwriting their own text edits
+            const extraFormatTransplants = [];
+            if (textDiffParagraphIndices.size > 0) {
+                for (const anchor of kAnchors) {
+                    if (!['textColor', 'bold', 'underline'].includes(anchor.markType)) continue;
+                    if (anchor.paragraphIndex == null || !textDiffParagraphIndices.has(anchor.paragraphIndex)) continue;
+                    const targetRange = findAnchorInDoc(tempEditor1.state.doc, anchor, baseCharIndex);
+                    if (!targetRange) continue;
+
+                    let alreadyMarked = false;
+                    tempEditor1.state.doc.nodesBetween(targetRange.from, targetRange.to, (node) => {
+                        if (!node.isText) return;
+                        const match = node.marks.some(m => {
+                            if (m.type.name !== anchor.markType) return false;
+                            if (!anchor.attrs || Object.keys(anchor.attrs).length === 0) return true;
+                            return Object.keys(anchor.attrs).every(k => m.attrs[k] === anchor.attrs[k]);
+                        });
+                        if (match) alreadyMarked = true;
+                    });
+
+                    if (!alreadyMarked) {
+                        const resolved = tempEditor1.state.doc.resolve(targetRange.from);
+                        const pIndex = resolved.index(0);
+                        extraFormatTransplants.push({
+                            id: `m_${fIdx}_${anchor.markType}_${targetRange.from}_${targetRange.to}`,
+                            type: 'transcript',
+                            diffType: 'mark_transplant',
+                            isCrossBaseline: false,
+                            sourceFileIndex: fIdx + 1,
+                            sourceFileName: fileK.name,
+                            sourceAuthor: fileK.author,
+                            paragraphIndex: pIndex,
+                            lineNumber: pIndex + 1,
+                            anchor,
+                            targetRange,
+                            markType: anchor.markType,
+                            attrs: anchor.attrs,
+                            baseText: '',
+                            newText: anchor.text,
+                            status: 'pending'
+                        });
+                    }
+                }
+            }
+
+            allDetectedChanges = allDetectedChanges.concat(fileChanges, extraFormatTransplants);
         } else {
             const crossChanges = detectCrossBaselineChanges({
                 tempEditorK,

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-04
+### Added
+- **Collision-free author colour allocator + manual colour picker:** authors in both local (solo) and live P2P sessions are now guaranteed distinct colours via deterministic sorted allocation (`buildAuthorColorMap`). Clicking the colour dot on any author filter pill opens a 10-colour palette to customise an author's colour (persisted in `yMeta` / JSON v2.0 and synced live across P2P peers).
+- **Resilient multi-tier anchor matching in offline merger:** `findAnchorInDoc` now falls back from exact text to timecode-overlapping spans with word-level fuzzy matching (bigram Dice similarity), keeping comments and formatting anchored even when words or spelling were edited.
+- **Same-baseline comment & formatting transplant:** when merging files with the same `transcriptId` and rejecting paragraph text replacements to preserve local text edits, accepted colleague comments and formatting (`bold`, `underline`, `textColor`) are now automatically transplanted onto the edited text.
+
 ## [1.4.0] - 2026-11-30
 ### Added
 - **Media playback speed control (`0.5x` – `2x`):** added a compact `− / selector / +` speed control next to Play/Stop supporting slow-down (`0.5x`, `0.75x`) and speed-up (`1.25x`, `1.5x`, `1.75x`, `2x`) with pitch preservation (`preservesPitch: true`) for both audio and video playback.

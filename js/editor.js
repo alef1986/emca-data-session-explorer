@@ -11,7 +11,7 @@ import TextAlign from 'https://esm.sh/@tiptap/extension-text-align@2.2.4';
 import Underline from 'https://esm.sh/@tiptap/extension-underline@2.2.4';
 import { Plugin, PluginKey } from 'https://esm.sh/@tiptap/pm@2.2.4/state';
 import { Decoration, DecorationSet } from 'https://esm.sh/@tiptap/pm@2.2.4/view';
-import { getAuthorColor } from './utils.js';
+import { resolveAuthorColor } from './utils.js';
 
 export { Editor, StarterKit, Collaboration, CollaborationCursor, TextAlign, Underline, Plugin, PluginKey, Decoration, DecorationSet, Mark, Extension, mergeAttributes };
 
@@ -310,7 +310,7 @@ export const setEditorActiveSegmentTime = (editor, time, enabled = true) => {
 
 export const COMMENT_DECORATION_PLUGIN_KEY = new PluginKey('commentHighlightDecorator');
 
-const buildCommentDecorations = (doc, { activeCommentId = null, authorFilter = 'all', commentAuthors = {} } = {}) => {
+const buildCommentDecorations = (doc, { activeCommentId = null, authorFilter = 'all', commentAuthors = {}, authorColorMap = null } = {}) => {
     if (!doc) return DecorationSet.empty;
 
     const decos = [];
@@ -331,7 +331,7 @@ const buildCommentDecorations = (doc, { activeCommentId = null, authorFilter = '
 
         const cId = chosenMark.attrs.commentId;
         const author = commentAuthors[cId] || 'Anonymous';
-        const palette = getAuthorColor(author);
+        const palette = resolveAuthorColor(author, authorColorMap);
 
         const classes = ['emca-comment-colored'];
         if (activeCommentId && cId === activeCommentId) {
@@ -363,6 +363,7 @@ export const CommentHighlightDecorator = Extension.create({
                             activeCommentId: null,
                             authorFilter: 'all',
                             commentAuthors: {},
+                            authorColorMap: null,
                             decorations: DecorationSet.empty
                         };
                     },
@@ -374,17 +375,20 @@ export const CommentHighlightDecorator = Extension.create({
                         const activeCommentId = meta && meta.activeCommentId !== undefined ? meta.activeCommentId : prevState.activeCommentId;
                         const authorFilter = meta && meta.authorFilter !== undefined ? meta.authorFilter : prevState.authorFilter;
                         const commentAuthors = meta && meta.commentAuthors !== undefined ? meta.commentAuthors : prevState.commentAuthors;
+                        const authorColorMap = meta && meta.authorColorMap !== undefined ? meta.authorColorMap : prevState.authorColorMap;
 
                         const decorations = buildCommentDecorations(newEditorState.doc, {
                             activeCommentId,
                             authorFilter,
-                            commentAuthors
+                            commentAuthors,
+                            authorColorMap
                         });
 
                         return {
                             activeCommentId,
                             authorFilter,
                             commentAuthors,
+                            authorColorMap,
                             decorations
                         };
                     }
@@ -399,12 +403,13 @@ export const CommentHighlightDecorator = Extension.create({
     }
 });
 
-export const updateEditorCommentDecorations = (editor, { activeCommentId, authorFilter, commentAuthors }) => {
+export const updateEditorCommentDecorations = (editor, { activeCommentId, authorFilter, commentAuthors, authorColorMap = null }) => {
     if (!editor || !editor.view || editor.isDestroyed) return;
     const tr = editor.state.tr.setMeta(COMMENT_DECORATION_PLUGIN_KEY, {
         activeCommentId,
         authorFilter,
-        commentAuthors
+        commentAuthors,
+        authorColorMap
     });
     editor.view.dispatch(tr);
 };

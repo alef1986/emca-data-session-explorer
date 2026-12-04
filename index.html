@@ -1010,35 +1010,81 @@
                         </div>
                     </div>
                     
-                    <!-- Фильтр комментариев по автору -->
-                    <div v-if="commentAuthorsList.length > 0" class="flex flex-wrap items-center gap-1.5 pb-2.5 mb-2.5 border-b border-gray-100 shrink-0">
-                        <button
-                            type="button"
-                            @click="commentAuthorFilter = 'all'"
-                            class="px-2 py-0.5 rounded-full text-[11px] font-medium border transition-all cursor-pointer flex items-center gap-1"
-                            :class="commentAuthorFilter === 'all' ? 'bg-gray-800 text-white border-gray-800 shadow-2xs' : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'"
+                    <!-- Фильтр комментариев по автору + настройка цвета автора -->
+                    <div v-if="commentAuthorsList.length > 0" class="relative pb-2.5 mb-2.5 border-b border-gray-100 shrink-0">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <button
+                                type="button"
+                                @click="commentAuthorFilter = 'all'"
+                                class="px-2 py-0.5 rounded-full text-[11px] font-medium border transition-all cursor-pointer flex items-center gap-1"
+                                :class="commentAuthorFilter === 'all' ? 'bg-gray-800 text-white border-gray-800 shadow-2xs' : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'"
+                            >
+                                <span>{{ t('filter_all_authors') }}</span>
+                                <span class="opacity-75">({{ commentsList.length }})</span>
+                            </button>
+                            <div
+                                v-for="authorObj in commentAuthorsList"
+                                :key="authorObj.name"
+                                class="inline-flex items-center rounded-full text-[11px] font-medium border transition-all max-w-[165px]"
+                                :style="commentAuthorFilter === authorObj.name
+                                    ? { backgroundColor: authorObj.color.hex, borderColor: authorObj.color.hex, color: '#ffffff' }
+                                    : { backgroundColor: authorObj.color.softBg, borderColor: authorObj.color.hex + '44', color: authorObj.color.text }"
+                            >
+                                <button
+                                    type="button"
+                                    @click.stop="toggleAuthorColorPicker(authorObj.name)"
+                                    class="pl-1.5 pr-1 py-0.5 flex items-center justify-center rounded-l-full hover:opacity-80 cursor-pointer focus:outline-none"
+                                    :title="t('change_author_color')"
+                                >
+                                    <span
+                                        class="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/15"
+                                        :style="{ backgroundColor: commentAuthorFilter === authorObj.name ? '#ffffff' : authorObj.color.hex }"
+                                    ></span>
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="commentAuthorFilter = (commentAuthorFilter === authorObj.name ? 'all' : authorObj.name)"
+                                    class="pr-2 py-0.5 flex items-center gap-1 min-w-0 cursor-pointer focus:outline-none"
+                                    :title="authorObj.name"
+                                >
+                                    <span class="truncate">{{ authorObj.name }}</span>
+                                    <span class="opacity-80 shrink-0">({{ authorObj.count }})</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Всплывающая палитра выбора цвета для автора -->
+                        <div
+                            v-if="colorPickerAuthor"
+                            @click.stop
+                            class="mt-2 p-2 bg-white rounded-xl shadow-lg border border-gray-200 flex flex-col gap-1.5 z-40"
                         >
-                            <span>{{ t('filter_all_authors') }}</span>
-                            <span class="opacity-75">({{ commentsList.length }})</span>
-                        </button>
-                        <button
-                            v-for="authorObj in commentAuthorsList"
-                            :key="authorObj.name"
-                            type="button"
-                            @click="commentAuthorFilter = (commentAuthorFilter === authorObj.name ? 'all' : authorObj.name)"
-                            class="px-2 py-0.5 rounded-full text-[11px] font-medium border transition-all cursor-pointer flex items-center gap-1.5 max-w-[150px]"
-                            :style="commentAuthorFilter === authorObj.name
-                                ? { backgroundColor: authorObj.color.hex, borderColor: authorObj.color.hex, color: '#ffffff' }
-                                : { backgroundColor: authorObj.color.softBg, borderColor: authorObj.color.hex + '44', color: authorObj.color.text }"
-                            :title="authorObj.name"
-                        >
-                            <span
-                                class="w-2 h-2 rounded-full shrink-0"
-                                :style="{ backgroundColor: commentAuthorFilter === authorObj.name ? '#ffffff' : authorObj.color.hex }"
-                            ></span>
-                            <span class="truncate">{{ authorObj.name }}</span>
-                            <span class="opacity-80 shrink-0">({{ authorObj.count }})</span>
-                        </button>
+                            <div class="flex items-center justify-between text-[11px]">
+                                <span class="font-semibold text-gray-700 truncate">
+                                    {{ t('choose_author_color', { author: colorPickerAuthor }) }}
+                                </span>
+                                <button
+                                    v-if="hasCustomAuthorColor(colorPickerAuthor)"
+                                    type="button"
+                                    @click="resetAuthorColorOverride(colorPickerAuthor)"
+                                    class="text-[10px] text-blue-600 hover:underline font-medium shrink-0 ml-2 cursor-pointer"
+                                >
+                                    {{ t('author_color_auto') }}
+                                </button>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <button
+                                    v-for="swatch in authorColorPalette"
+                                    :key="swatch.hex"
+                                    type="button"
+                                    @click="setAuthorColorOverride(colorPickerAuthor, swatch.hex)"
+                                    class="w-5 h-5 rounded-full border border-black/15 hover:scale-110 transition-transform cursor-pointer focus:outline-none"
+                                    :class="getResolvedAuthorColor(colorPickerAuthor).hex === swatch.hex ? 'ring-2 ring-offset-1 ring-gray-800 scale-110' : ''"
+                                    :style="{ backgroundColor: swatch.hex }"
+                                    :title="swatch.name"
+                                ></button>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Пустое состояние -->
@@ -1065,7 +1111,7 @@
                             class="p-3 rounded-xl border transition-all text-xs bg-white select-text"
                             :class="activeCommentId === comment.id ? 'shadow-sm' : 'border-gray-200 hover:border-gray-300'"
                             :style="activeCommentId === comment.id
-                                ? { borderColor: getAuthorColor(comment.author).hex, boxShadow: '0 0 0 2px ' + getAuthorColor(comment.author).bg, backgroundColor: getAuthorColor(comment.author).softBg }
+                                ? { borderColor: getResolvedAuthorColor(comment.author).hex, boxShadow: '0 0 0 2px ' + getResolvedAuthorColor(comment.author).bg, backgroundColor: getResolvedAuthorColor(comment.author).softBg }
                                 : {}"
                         >
                             <!-- Цитата выделенного текста -->
@@ -1073,11 +1119,11 @@
                                 v-if="comment.quote" 
                                 @click.stop="jumpToCommentInEditor(comment.id)" 
                                 class="mb-2 p-1.5 pl-2 rounded border-l-2 text-gray-700 italic flex items-center justify-between group cursor-pointer transition-colors"
-                                :style="{ backgroundColor: getAuthorColor(comment.author).softBg, borderLeftColor: getAuthorColor(comment.author).hex }"
+                                :style="{ backgroundColor: getResolvedAuthorColor(comment.author).softBg, borderLeftColor: getResolvedAuthorColor(comment.author).hex }"
                                 :title="t('jump_to_text')"
                             >
                                 <span class="truncate text-[11px] font-mono">“{{ comment.quote }}”</span>
-                                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 shrink-0 ml-1 transition-opacity" :style="{ color: getAuthorColor(comment.author).hex }" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 shrink-0 ml-1 transition-opacity" :style="{ color: getResolvedAuthorColor(comment.author).hex }" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
                                 </svg>
                             </div>
@@ -1085,7 +1131,7 @@
                             <!-- Шапка комментария: автор, дата, действия -->
                             <div class="flex items-center justify-between mb-2">
                                 <div class="flex items-center gap-1.5">
-                                    <div class="w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px]" :style="{ backgroundColor: getAuthorColor(comment.author).softBg, color: getAuthorColor(comment.author).text, border: '1px solid ' + getAuthorColor(comment.author).hex + '55' }">
+                                    <div class="w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px]" :style="{ backgroundColor: getResolvedAuthorColor(comment.author).softBg, color: getResolvedAuthorColor(comment.author).text, border: '1px solid ' + getResolvedAuthorColor(comment.author).hex + '55' }">
                                         {{ (comment.author || 'U').charAt(0).toUpperCase() }}
                                     </div>
                                     <span class="font-semibold text-gray-800 text-xs">{{ comment.author }}</span>

@@ -309,7 +309,7 @@ export const startSessionWorkflow = async ({
 };
 
 
-export const setupSessionMaps = ({ ydoc, onCommentsChange, onProposalsChange }) => {
+export const setupSessionMaps = ({ ydoc, onCommentsChange, onProposalsChange, onMetaChange }) => {
     const yComments = ydoc.getMap('emca-comments');
     const yMeta = ydoc.getMap('emca-meta');
     const yProposals = ydoc.getMap('emca-proposals');
@@ -319,6 +319,9 @@ export const setupSessionMaps = ({ ydoc, onCommentsChange, onProposalsChange }) 
     }
     if (onProposalsChange) {
         yProposals.observe(onProposalsChange);
+    }
+    if (onMetaChange) {
+        yMeta.observe(onMetaChange);
     }
 
     return { yComments, yMeta, yProposals };
