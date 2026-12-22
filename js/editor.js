@@ -308,6 +308,30 @@ export const setEditorActiveSegmentTime = (editor, time, enabled = true) => {
 };
 
 
+export const getCommentPositionsMap = (editorOrDoc) => {
+    const positions = {};
+    const doc = editorOrDoc?.state?.doc || editorOrDoc;
+    if (!doc || typeof doc.descendants !== 'function') return positions;
+
+    doc.descendants((node, pos) => {
+        if (!node.isText || !node.marks || node.marks.length === 0) return;
+        const endPos = pos + node.nodeSize;
+        for (const m of node.marks) {
+            if (m.type.name === 'comment' && m.attrs?.commentId) {
+                const cId = m.attrs.commentId;
+                if (!positions[cId]) {
+                    positions[cId] = { from: pos, to: endPos };
+                } else {
+                    if (pos < positions[cId].from) positions[cId].from = pos;
+                    if (endPos > positions[cId].to) positions[cId].to = endPos;
+                }
+            }
+        }
+    });
+
+    return positions;
+};
+
 export const COMMENT_DECORATION_PLUGIN_KEY = new PluginKey('commentHighlightDecorator');
 
 const buildCommentDecorations = (doc, { activeCommentId = null, authorFilter = 'all', commentAuthors = {}, authorColorMap = null, discussionCommentIds = null } = {}) => {
@@ -316,46 +340,110 @@ const buildCommentDecorations = (doc, { activeCommentId = null, authorFilter = '
     const isDiscussionMode = authorFilter === '__discussions__';
     const hasDiscussion = (id) => discussionCommentIds instanceof Set ? discussionCommentIds.has(id) : false;
 
+    const isMarkVisible = (cId, author) => {
+        if (activeCommentId && cId === activeCommentId) return true;
+        if (!authorFilter || authorFilter === 'all') return true;
+        if (isDiscussionMode) return hasDiscussion(cId);
+        return author === authorFilter;
+    };
+
     const decos = [];
     doc.descendants((node, pos) => {
         if (!node.isText || !node.marks || node.marks.length === 0) return;
-        const commentMarks = node.marks.filter(m => m.type.name === 'comment' && m.attrs?.commentId);
-        if (commentMarks.length === 0) return;
+        const rawMarks = node.marks.filter(m => m.type.name === 'comment' && m.attrs?.commentId);
+        if (rawMarks.length === 0) return;
 
-        let chosenMark = commentMarks[0];
-        if (activeCommentId) {
-            const activeMatch = commentMarks.find(m => m.attrs.commentId === activeCommentId);
-            if (activeMatch) chosenMark = activeMatch;
+        // Deduplicate by commentId
+        const seenIds = new Set();
+        const uniqueItems = [];
+        for (const m of rawMarks) {
+            const cId = m.attrs.commentId;
+            if (seenIds.has(cId)) continue;
+            seenIds.add(cId);
+            const author = commentAuthors[cId] || 'Anonymous';
+            uniqueItems.push({
+                cId,
+                author,
+                palette: resolveAuthorColor(author, authorColorMap),
+                visible: isMarkVisible(cId, author),
+                isActive: Boolean(activeCommentId && cId === activeCommentId)
+            });
         }
-        if ((!activeCommentId || chosenMark.attrs.commentId !== activeCommentId) && authorFilter && authorFilter !== 'all') {
-            if (isDiscussionMode) {
-                const discMatch = commentMarks.find(m => hasDiscussion(m.attrs.commentId));
-                if (discMatch) chosenMark = discMatch;
-            } else {
-                const filterMatch = commentMarks.find(m => (commentAuthors[m.attrs.commentId] || 'Anonymous') === authorFilter);
-                if (filterMatch) chosenMark = filterMatch;
+
+        const visibleItems = uniqueItems.filter(item => item.visible);
+
+        // Case 1: All comments at this node are dimmed by filter
+        if (visibleItems.length === 0) {
+            const first = uniqueItems[0];
+            decos.push(
+                Decoration.inline(pos, pos + node.nodeSize, {
+                    class: 'emca-comment-colored emca-comment-dimmed',
+                    style: `--comment-bg: ${first.palette.bg}; --comment-active-bg: ${first.palette.activeBg}; --comment-border: ${first.palette.hex};`
+                })
+            );
+            return;
+        }
+
+        // Case 2: Exactly 1 visible comment
+        if (visibleItems.length === 1) {
+            const item = visibleItems[0];
+            const classes = ['emca-comment-colored'];
+            if (item.isActive) classes.push('emca-comment-active');
+            decos.push(
+                Decoration.inline(pos, pos + node.nodeSize, {
+                    class: classes.join(' '),
+                    style: `--comment-bg: ${item.palette.bg}; --comment-active-bg: ${item.palette.activeBg}; --comment-border: ${item.palette.hex};`
+                })
+            );
+            return;
+        }
+
+        // Case 3: 2+ overlapping visible comments — multi-layered underline + striped pastel background
+        const ordered = [...visibleItems].sort((a, b) => {
+            if (a.isActive && !b.isActive) return -1;
+            if (!a.isActive && b.isActive) return 1;
+            const authCmp = a.author.localeCompare(b.author);
+            return authCmp !== 0 ? authCmp : a.cId.localeCompare(b.cId);
+        });
+
+        const primary = ordered[0];
+        const hasActive = ordered.some(item => item.isActive);
+
+        const underlineShadow = ordered
+            .slice(0, 4)
+            .map((item, idx) => `0 ${(idx + 1) * 2}px 0 0 ${item.palette.hex}`)
+            .join(', ');
+
+        const uniquePalettes = [];
+        const seenHex = new Set();
+        for (const item of ordered) {
+            if (!seenHex.has(item.palette.hex)) {
+                seenHex.add(item.palette.hex);
+                uniquePalettes.push(item.palette);
             }
         }
 
-        const cId = chosenMark.attrs.commentId;
-        const author = commentAuthors[cId] || 'Anonymous';
-        const palette = resolveAuthorColor(author, authorColorMap);
-
-        const classes = ['emca-comment-colored'];
-        if (activeCommentId && cId === activeCommentId) {
-            classes.push('emca-comment-active');
-        } else if (isDiscussionMode) {
-            if (!hasDiscussion(cId)) {
-                classes.push('emca-comment-dimmed');
-            }
-        } else if (authorFilter && authorFilter !== 'all' && author !== authorFilter) {
-            classes.push('emca-comment-dimmed');
+        let overlapBg;
+        if (uniquePalettes.length >= 2) {
+            const bgPalettes = uniquePalettes.slice(0, 3);
+            const stripeW = bgPalettes.length === 2 ? 7 : 5;
+            const stops = bgPalettes.map((p, idx) => {
+                const bg = (hasActive && idx === 0) ? p.activeBg : p.bg;
+                return `${bg} ${idx * stripeW}px, ${bg} ${(idx + 1) * stripeW}px`;
+            }).join(', ');
+            overlapBg = `repeating-linear-gradient(135deg, ${stops})`;
+        } else {
+            overlapBg = hasActive ? primary.palette.activeBg : primary.palette.bg;
         }
+
+        const classes = ['emca-comment-colored', 'emca-comment-overlap'];
+        if (hasActive) classes.push('emca-comment-active');
 
         decos.push(
             Decoration.inline(pos, pos + node.nodeSize, {
                 class: classes.join(' '),
-                style: `--comment-bg: ${palette.bg}; --comment-active-bg: ${palette.activeBg}; --comment-border: ${palette.hex};`
+                'data-overlap-count': String(ordered.length),
+                style: `--comment-bg: ${primary.palette.bg}; --comment-active-bg: ${primary.palette.activeBg}; --comment-border: ${primary.palette.hex}; --comment-overlap-bg: ${overlapBg}; --comment-overlap-underline: ${underlineShadow};`
             })
         );
     });
@@ -498,11 +586,20 @@ export const createEditor = ({
                 }
             }
 
-            const commentSpan = e.target.closest('[data-comment-id]');
-            if (commentSpan && onCommentClick) {
-                const cId = commentSpan.getAttribute('data-comment-id');
-                if (cId) {
-                    onCommentClick(cId, editor);
+            if (onCommentClick) {
+                const commentIds = [];
+                let cursorEl = e.target;
+                while (cursorEl && cursorEl !== editor.view.dom) {
+                    if (cursorEl.hasAttribute && cursorEl.hasAttribute('data-comment-id')) {
+                        const cid = cursorEl.getAttribute('data-comment-id');
+                        if (cid && !commentIds.includes(cid)) {
+                            commentIds.push(cid);
+                        }
+                    }
+                    cursorEl = cursorEl.parentElement;
+                }
+                if (commentIds.length > 0) {
+                    onCommentClick(commentIds[0], editor, commentIds);
                 }
             }
         });

@@ -4,12 +4,12 @@ import {
     APP_VERSION, AUTHOR_COLOR_PALETTE, normalizeAuthorKey, buildAuthorColorMap, resolveAuthorColor, debounce,
     copyToClipboard, formatTime, formatCommentTime,
     createCommentAtSelection, deleteCommentMarkAndData, saveCommentText,
-    addCommentReply, deleteCommentReply, mergeCommentsData
+    addCommentReply, deleteCommentReply, mergeCommentsData, mergeCommentsIntoThread
 } from './js/utils.js';
 import {
     parseTranscriptContent, loadTranscriptIntoEditor
 } from './js/parsers.js';
-import { createEditor, setEditorActiveSegmentTime, updateEditorCommentDecorations } from './js/editor.js';
+import { createEditor, setEditorActiveSegmentTime, updateEditorCommentDecorations, getCommentPositionsMap } from './js/editor.js';
 import { exportJson as exportJsonFile, exportWord as exportWordFile } from './js/exporter.js';
 import {
     PUBLIC_SIGNALING_SERVERS, getPeersList, startSessionWorkflow, setupSessionMaps
@@ -133,6 +133,14 @@ createApp({
         const appVersion = APP_VERSION;
         const activeCommentId = ref(null);
         const commentAuthorFilter = ref('all');
+        const commentSortMode = ref(localStorage.getItem('emca_comment_sort') || 'document');
+        watch(commentSortMode, (val) => localStorage.setItem('emca_comment_sort', val));
+        const toggleCommentSortMode = () => {
+            commentSortMode.value = commentSortMode.value === 'document' ? 'time' : 'document';
+        };
+        const commentPositions = ref({});
+        let lastCommentPositionsKey = '';
+        const mergingSourceCommentId = ref(null);
         const editingCommentId = ref(null);
         const editingCommentText = ref('');
         const replyInputText = ref({});
@@ -211,12 +219,37 @@ createApp({
             return commentsList.value.filter(c => Array.isArray(c?.replies) && c.replies.length > 0).length;
         });
 
+        const mergingSourceComment = computed(() => {
+            if (!mergingSourceCommentId.value) return null;
+            return commentsList.value.find(c => c.id === mergingSourceCommentId.value) || null;
+        });
+
         const filteredCommentsList = computed(() => {
-            if (commentAuthorFilter.value === 'all') return commentsList.value;
+            let list = commentsList.value;
             if (commentAuthorFilter.value === '__discussions__') {
-                return commentsList.value.filter(c => Array.isArray(c?.replies) && c.replies.length > 0);
+                list = list.filter(c => Array.isArray(c?.replies) && c.replies.length > 0);
+            } else if (commentAuthorFilter.value !== 'all') {
+                list = list.filter(c => ((c?.author || 'Anonymous').trim() || 'Anonymous') === commentAuthorFilter.value);
             }
-            return commentsList.value.filter(c => ((c?.author || 'Anonymous').trim() || 'Anonymous') === commentAuthorFilter.value);
+
+            const sorted = [...list];
+            if (commentSortMode.value === 'document') {
+                const posMap = commentPositions.value || {};
+                sorted.sort((a, b) => {
+                    const pA = posMap[a.id];
+                    const pB = posMap[b.id];
+                    if (pA && !pB) return -1;
+                    if (!pA && pB) return 1;
+                    if (pA && pB) {
+                        if (pA.from !== pB.from) return pA.from - pB.from;
+                        if (pA.to !== pB.to) return pA.to - pB.to;
+                    }
+                    return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
+                });
+            } else {
+                sorted.sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0));
+            }
+            return sorted;
         });
 
         const minimapLanes = computed(() => {
@@ -420,8 +453,19 @@ createApp({
             if (connectedPeers.value > 1) syncError.value = false;
         };
 
+        const refreshCommentPositions = () => {
+            if (!editor || editor.isDestroyed) return;
+            const nextMap = getCommentPositionsMap(editor);
+            const key = JSON.stringify(nextMap);
+            if (key !== lastCommentPositionsKey) {
+                lastCommentPositionsKey = key;
+                commentPositions.value = nextMap;
+            }
+        };
+
         const syncCommentDecorations = () => {
             if (!editor) return;
+            refreshCommentPositions();
             const commentAuthors = {};
             for (const c of commentsList.value) {
                 if (c && c.id) {
@@ -542,6 +586,7 @@ createApp({
                 onSelectionUpdate: () => updateFormattingState(),
                 onTransaction: () => {
                     updateFormattingState();
+                    refreshCommentPositions();
                     debouncedRecomputeMinimap();
                     if (activeProposal.value?.status === 'previewing') {
                         updateProposalAnchoredStats();
@@ -550,7 +595,7 @@ createApp({
                 onTimecodeClick: (startTime) => {
                     if (seekOnClick.value && editor.state.selection.empty) jumpTo(startTime);
                 },
-                onCommentClick: (commentId) => selectComment(commentId, { scrollToEditor: false })
+                onCommentClick: (commentId, _ed, allCommentIds) => handleEditorCommentClick(commentId, allCommentIds)
             });
 
             syncCommentDecorations();
@@ -780,6 +825,95 @@ createApp({
             });
         };
 
+        const handleEditorCommentClick = (primaryCommentId, allCommentIds = []) => {
+            const ids = (Array.isArray(allCommentIds) && allCommentIds.length > 0) ? allCommentIds : [primaryCommentId];
+            if (ids.length <= 1) {
+                selectComment(ids[0], { scrollToEditor: false });
+                return;
+            }
+            const visibleOrder = filteredCommentsList.value.map(c => c.id);
+            const matchingVisible = ids.filter(id => visibleOrder.includes(id));
+            const pool = matchingVisible.length > 0 ? matchingVisible : [...ids];
+            pool.sort((a, b) => {
+                const ia = visibleOrder.indexOf(a);
+                const ib = visibleOrder.indexOf(b);
+                if (ia !== -1 && ib !== -1) return ia - ib;
+                return a.localeCompare(b);
+            });
+            const currentIdx = pool.indexOf(activeCommentId.value);
+            const nextId = currentIdx === -1 ? pool[0] : pool[(currentIdx + 1) % pool.length];
+            selectComment(nextId, { scrollToEditor: false });
+        };
+
+        const startMergeCommentThread = (commentId) => {
+            if (!commentId) return;
+            if (mergingSourceCommentId.value === commentId) {
+                mergingSourceCommentId.value = null;
+                return;
+            }
+            editingCommentId.value = null;
+            editingCommentText.value = '';
+            mergingSourceCommentId.value = commentId;
+            activeCommentId.value = commentId;
+        };
+
+        const cancelMergeCommentThread = () => {
+            mergingSourceCommentId.value = null;
+        };
+
+        const executeMergeCommentThread = (targetCommentId) => {
+            const sourceId = mergingSourceCommentId.value;
+            if (!sourceId || !targetCommentId || sourceId === targetCommentId) {
+                mergingSourceCommentId.value = null;
+                return;
+            }
+            const src = commentsList.value.find(c => c.id === sourceId);
+            const tgt = commentsList.value.find(c => c.id === targetCommentId);
+            if (!src || !tgt) {
+                mergingSourceCommentId.value = null;
+                return;
+            }
+            const ok = window.confirm(t.value('merge_thread_confirm', {
+                sourceAuthor: src.author || 'Anonymous',
+                targetAuthor: tgt.author || 'Anonymous'
+            }));
+            if (!ok) return;
+
+            const merged = mergeCommentsIntoThread({
+                editor,
+                ydoc,
+                yComments,
+                sourceCommentId: sourceId,
+                targetCommentId,
+                setInternalFormatting: (val) => { isInternalFormatting = val; }
+            });
+            mergingSourceCommentId.value = null;
+            if (merged) {
+                updateCommentsFromYjs();
+                refreshCommentPositions();
+                activeCommentId.value = targetCommentId;
+                nextTick(() => {
+                    syncCommentDecorations();
+                    recomputeMinimapMarkers();
+                    const card = document.getElementById('comment-card-' + targetCommentId);
+                    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                });
+            }
+        };
+
+        const handleCommentCardClick = (comment) => {
+            if (!comment || !comment.id) return;
+            if (mergingSourceCommentId.value) {
+                if (mergingSourceCommentId.value === comment.id) {
+                    cancelMergeCommentThread();
+                } else {
+                    executeMergeCommentThread(comment.id);
+                }
+                return;
+            }
+            selectComment(comment.id);
+        };
+
         const startEditComment = (comment) => {
             editingCommentId.value = comment.id;
             editingCommentText.value = comment.text || '';
@@ -810,6 +944,7 @@ createApp({
         const deleteComment = (commentId) => {
             deleteCommentMarkAndData({ editor, yComments, commentId });
             if (activeCommentId.value === commentId) activeCommentId.value = null;
+            if (mergingSourceCommentId.value === commentId) mergingSourceCommentId.value = null;
             if (editingCommentId.value === commentId) {
                 editingCommentId.value = null;
                 editingCommentText.value = '';
@@ -1543,7 +1678,8 @@ createApp({
             saveMergedBaseline, filteredMergeChanges, mergeChangesSummary,
             appVersion, authorColorPalette, getResolvedAuthorColor, hasCustomAuthorColor,
             colorPickerAuthor, toggleAuthorColorPicker, setAuthorColorOverride, resetAuthorColorOverride,
-            commentAuthorFilter, commentAuthorsList, discussionCommentsCount, filteredCommentsList,
+            commentAuthorFilter, commentSortMode, toggleCommentSortMode, commentAuthorsList, discussionCommentsCount, filteredCommentsList,
+            mergingSourceCommentId, mergingSourceComment, startMergeCommentThread, cancelMergeCommentThread, executeMergeCommentThread, handleCommentCardClick,
             transcriptScrollRef, minimapMarkers, minimapLanes, jumpFromMinimap,
             playbackRate, playbackRateOptions, applyPlaybackRate, stepPlaybackRate, resetPlaybackRate
         };

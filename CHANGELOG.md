@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-22
+### Added
+- **Document-order comment sorting:** comments in the right panel are now sorted by their position in the transcript by default (with unanchored comments placed at the bottom), plus a header toggle (`↕ By text` / `⏱ By time`) persisted in `localStorage`.
+- **Overlapping comment visualisation & click cycling:** when two or more comments overlap on the same text segment, the transcript now renders stacked multi-colour underlines and a subtle diagonal pastel stripe background (`CommentHighlightDecorator`). Repeated clicks on an overlapping span cycle smoothly through all overlapping comments at that spot.
+- **Merge comments into a single discussion thread:** added a `↳` button on comment cards to attach one comment (and any of its replies) as replies inside another comment atomically via `ydoc.transact`. Overlapping/touching text spans are unified under the target comment mark, while distinct quotes are preserved as `mergedQuote` on the reply (and included in Word `.docx` exports).
+
 ## [1.7.1] - 2026-12-04
 ### Added
 - **Live anchored comments counter in both Offline Merge Workspace and Online P2P Proposal Preview:** displays how many expected comments are currently anchored to text (`Anchored in text: X / Y`) and immediately highlights a warning (`⚠️ −N lost`) if accepting an edit drops any existing baseline comment anchors.

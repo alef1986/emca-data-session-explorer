@@ -229,3 +229,21 @@
     border-radius: 4px;
     transition: background-color 0.2s ease, outline-color 0.2s ease;
 }
+
+/* Overlapping comments: stacked multi-colour underlines + striped pastel background */
+.ProseMirror .emca-comment-overlap {
+    background: var(--comment-overlap-bg) !important;
+    border-bottom: none !important;
+    box-shadow: var(--comment-overlap-underline) !important;
+    padding-bottom: 1px;
+    border-radius: 2px;
+}
+
+.ProseMirror .emca-comment-overlap.emca-comment-active {
+    background: var(--comment-overlap-bg) !important;
+    border-bottom: none !important;
+    box-shadow: var(--comment-overlap-underline) !important;
+    outline: 2px solid var(--comment-border, #d97706);
+    outline-offset: 1px;
+    border-radius: 3px;
+}

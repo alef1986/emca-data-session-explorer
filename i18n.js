@@ -202,7 +202,16 @@ export const dictionary = {
         merge_click_to_preview: 'Нажмите, чтобы перейти к этому месту в тексте',
         anchored_comments_counter: 'Привязано в тексте: {anchored} / {expected}',
         anchored_comments_lost: 'потеряно',
-        anchored_comments_hint: 'Сколько комментариев сейчас привязано к тексту (в исходном бейзлайне было {baseline}). Если число падает — выбранная правка затёрла метки комментариев.'
+        anchored_comments_hint: 'Сколько комментариев сейчас привязано к тексту (в исходном бейзлайне было {baseline}). Если число падает — выбранная правка затёрла метки комментариев.',
+        comment_sort_document: '↕ По тексту',
+        comment_sort_time: '⏱ По времени',
+        comment_sort_document_hint: 'Сортировка по порядку в тексте (нажмите для сортировки по времени)',
+        comment_sort_time_hint: 'Сортировка по времени создания (нажмите для сортировки по тексту)',
+        merge_thread_action: 'Присоединить к другому комментарию как ответ',
+        merge_thread_banner: 'Выберите комментарий, к которому присоединить заметку от {author} как ответ',
+        merge_thread_source_badge: 'Переносимый комментарий (клик — отмена)',
+        merge_thread_target_hint: 'Присоединить сюда как ответ',
+        merge_thread_confirm: 'Присоединить комментарий от «{sourceAuthor}» как ответ к комментарию от «{targetAuthor}»?'
     },
     en: {
         start_subtitle: 'Select session mode',
@@ -407,7 +416,16 @@ export const dictionary = {
         merge_click_to_preview: 'Click to jump to this spot in the transcript',
         anchored_comments_counter: 'Anchored in text: {anchored} / {expected}',
         anchored_comments_lost: 'lost',
-        anchored_comments_hint: 'Comments currently anchored in the transcript (baseline had {baseline}). A drop means an accepted edit overwrote comment marks.'
+        anchored_comments_hint: 'Comments currently anchored in the transcript (baseline had {baseline}). A drop means an accepted edit overwrote comment marks.',
+        comment_sort_document: '↕ By text',
+        comment_sort_time: '⏱ By time',
+        comment_sort_document_hint: 'Sorted by transcript order (click to sort chronologically)',
+        comment_sort_time_hint: 'Sorted chronologically (click to sort by transcript order)',
+        merge_thread_action: 'Merge into another comment as a reply',
+        merge_thread_banner: 'Select a target comment to attach {author}\'s note as a reply',
+        merge_thread_source_badge: 'Source comment (click to cancel)',
+        merge_thread_target_hint: 'Attach here as a reply',
+        merge_thread_confirm: 'Merge comment by "{sourceAuthor}" as a reply into comment by "{targetAuthor}"?'
     }
 };
 

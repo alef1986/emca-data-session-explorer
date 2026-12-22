@@ -3,7 +3,7 @@
  * Zero internal dependencies.
  */
 
-export const APP_VERSION = '1.7.1';
+export const APP_VERSION = '1.8.0';
 
 export const AUTHOR_COLOR_PALETTE = [
     { name: 'amber',   hex: '#d97706', bg: 'rgba(251, 191, 36, 0.28)', activeBg: 'rgba(251, 191, 36, 0.65)', softBg: '#fffbeb', text: '#92400e' },
@@ -367,4 +367,130 @@ export const deleteCommentReply = ({ yComments, commentId, replyId }) => {
         replies,
         updatedAt: new Date().toISOString()
     });
+};
+
+export const mergeCommentsIntoThread = ({
+    editor,
+    ydoc,
+    yComments,
+    sourceCommentId,
+    targetCommentId,
+    setInternalFormatting = null
+}) => {
+    if (!yComments || !sourceCommentId || !targetCommentId || sourceCommentId === targetCommentId) {
+        return false;
+    }
+
+    const source = yComments.get(sourceCommentId);
+    const target = yComments.get(targetCommentId);
+    if (!source || !target) return false;
+
+    let updatedTargetQuote = target.quote || '';
+
+    if (editor && editor.state && editor.view && !editor.isDestroyed) {
+        const doc = editor.state.doc;
+        const sourceSpans = [];
+        const targetSpans = [];
+        let sourceMin = Infinity;
+        let sourceMax = -Infinity;
+        let targetMin = Infinity;
+        let targetMax = -Infinity;
+
+        doc.descendants((node, pos) => {
+            if (!node.isText || !node.marks || node.marks.length === 0) return;
+            const endPos = pos + node.nodeSize;
+            for (const m of node.marks) {
+                if (m.type.name !== 'comment') continue;
+                if (m.attrs?.commentId === sourceCommentId) {
+                    sourceSpans.push({ from: pos, to: endPos, mark: m });
+                    if (pos < sourceMin) sourceMin = pos;
+                    if (endPos > sourceMax) sourceMax = endPos;
+                } else if (m.attrs?.commentId === targetCommentId) {
+                    targetSpans.push({ from: pos, to: endPos, mark: m });
+                    if (pos < targetMin) targetMin = pos;
+                    if (endPos > targetMax) targetMax = endPos;
+                }
+            }
+        });
+
+        const spansOverlapOrTouch =
+            sourceSpans.length > 0 &&
+            targetSpans.length > 0 &&
+            sourceMin <= targetMax + 1 &&
+            targetMin <= sourceMax + 1;
+
+        if (sourceSpans.length > 0) {
+            if (setInternalFormatting) setInternalFormatting(true);
+            try {
+                const tr = editor.state.tr;
+                const commentMarkType = editor.state.schema.marks.comment;
+                for (const sp of sourceSpans) {
+                    tr.removeMark(sp.from, sp.to, sp.mark);
+                    if (spansOverlapOrTouch && commentMarkType) {
+                        tr.addMark(sp.from, sp.to, commentMarkType.create({ commentId: targetCommentId }));
+                    }
+                }
+                editor.view.dispatch(tr);
+
+                if (spansOverlapOrTouch) {
+                    const unionFrom = Math.min(sourceMin, targetMin);
+                    const unionTo = Math.max(sourceMax, targetMax);
+                    if (unionFrom < unionTo && unionFrom >= 0 && unionTo <= editor.state.doc.content.size) {
+                        const combinedQuote = editor.state.doc.textBetween(unionFrom, unionTo, ' ').trim().slice(0, 150);
+                        if (combinedQuote) updatedTargetQuote = combinedQuote;
+                    }
+                }
+            } finally {
+                if (setInternalFormatting) setInternalFormatting(false);
+            }
+        }
+    }
+
+    const applyYjsUpdate = () => {
+        const mergedReplies = Array.isArray(target.replies) ? target.replies.map(r => ({ ...r })) : [];
+        const srcQuote = (source.quote || '').trim();
+        const tgtQuote = (target.quote || '').trim();
+        const keepMergedQuote = Boolean(srcQuote && srcQuote.toLowerCase() !== tgtQuote.toLowerCase());
+
+        const sourceText = (source.text || '').trim();
+        const sourceReplies = Array.isArray(source.replies) ? source.replies : [];
+
+        if (sourceText || sourceReplies.length === 0) {
+            const convertedReply = {
+                id: generateId('r'),
+                author: (source.author || 'Anonymous').trim() || 'Anonymous',
+                text: sourceText || '—',
+                createdAt: source.createdAt || new Date().toISOString()
+            };
+            if (keepMergedQuote) {
+                convertedReply.mergedQuote = srcQuote;
+            }
+            mergedReplies.push(convertedReply);
+        }
+
+        for (const r of sourceReplies) {
+            if (!r) continue;
+            if (!mergedReplies.some(existing => existing.id === r.id)) {
+                mergedReplies.push({ ...r });
+            }
+        }
+
+        mergedReplies.sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0));
+
+        yComments.set(targetCommentId, {
+            ...target,
+            quote: updatedTargetQuote,
+            replies: mergedReplies,
+            updatedAt: new Date().toISOString()
+        });
+        yComments.delete(sourceCommentId);
+    };
+
+    if (ydoc && typeof ydoc.transact === 'function') {
+        ydoc.transact(applyYjsUpdate);
+    } else {
+        applyYjsUpdate();
+    }
+
+    return true;
 };

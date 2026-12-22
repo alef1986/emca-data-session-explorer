@@ -54,7 +54,8 @@ export const buildDocxComments = (comments) => {
         if (Array.isArray(c.replies)) {
             for (const reply of c.replies) {
                 if (!reply) continue;
-                children.push(new Paragraph({ text: `[${reply.author || 'User'}]: ${reply.text || ''}` }));
+                const quotePart = reply.mergedQuote ? ` ("${reply.mergedQuote}")` : '';
+                children.push(new Paragraph({ text: `[${reply.author || 'User'}]${quotePart}: ${reply.text || ''}` }));
             }
         }
         if (children.length === 0) children.push(new Paragraph({ text: '' }));
