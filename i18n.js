@@ -211,7 +211,13 @@ export const dictionary = {
         merge_thread_banner: 'Выберите комментарий, к которому присоединить заметку от {author} как ответ',
         merge_thread_source_badge: 'Переносимый комментарий (клик — отмена)',
         merge_thread_target_hint: 'Присоединить сюда как ответ',
-        merge_thread_confirm: 'Присоединить комментарий от «{sourceAuthor}» как ответ к комментарию от «{targetAuthor}»?'
+        merge_thread_confirm: 'Присоединить комментарий от «{sourceAuthor}» как ответ к комментарию от «{targetAuthor}»?',
+        proposal_no_peers_error: 'Нет активного P2P-соединения с ведущим. Дождитесь статуса «В сети (2)» перед отправкой правок.',
+        proposal_sending_progress: 'Отправка ({progress})...',
+        proposal_receiving_progress: 'Загрузка ({received}/{total})...',
+        proposal_receiving_wait: 'Данные правок ещё загружаются ({received}/{total}). Подождите пару секунд.',
+        proposal_cancel_outgoing: 'Отменить отправку правок',
+        proposal_preview_error: 'Не удалось применить предпросмотр правок.'
     },
     en: {
         start_subtitle: 'Select session mode',
@@ -425,7 +431,13 @@ export const dictionary = {
         merge_thread_banner: 'Select a target comment to attach {author}\'s note as a reply',
         merge_thread_source_badge: 'Source comment (click to cancel)',
         merge_thread_target_hint: 'Attach here as a reply',
-        merge_thread_confirm: 'Merge comment by "{sourceAuthor}" as a reply into comment by "{targetAuthor}"?'
+        merge_thread_confirm: 'Merge comment by "{sourceAuthor}" as a reply into comment by "{targetAuthor}"?',
+        proposal_no_peers_error: 'No active P2P connection to the host. Wait for "Connected (2)" before submitting edits.',
+        proposal_sending_progress: 'Sending ({progress})...',
+        proposal_receiving_progress: 'Receiving ({received}/{total})...',
+        proposal_receiving_wait: 'Proposal data is still transferring ({received}/{total}). Please wait a moment.',
+        proposal_cancel_outgoing: 'Cancel outgoing proposal',
+        proposal_preview_error: 'Failed to preview proposed edits.'
     }
 };
 

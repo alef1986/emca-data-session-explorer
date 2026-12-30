@@ -2,7 +2,7 @@
  * Offline multi-JSON merger workflow for EMCA Data Session Explorer.
  */
 
-import { uint8ArrayToBase64, base64ToUint8Array, downloadBlob } from './utils.js';
+import { uint8ArrayToBase64, base64ToUint8Array, downloadBlob, compressStringToBase64, decompressBase64ToString } from './utils.js';
 import { Editor, StarterKit, Underline, TextAlign, Collaboration, TimecodeMark, CommentMark, TextColorMark } from './editor.js';
 
 export const getAnchoredCommentIds = (editorOrDoc) => {
@@ -1371,8 +1371,140 @@ export const parseProposalFile = async (file, { currentTranscriptId, userName = 
     };
 };
 
-export const previewProposalWorkflow = async ({ editor, ydoc, yComments, proposal, commentsList, setFormattingFlag }) => {
-    if (!editor || !ydoc || !proposal || !proposal.yjsState) return null;
+const PROPOSAL_CHUNK_SIZE = 20000;
+const PROPOSAL_CHUNK_DELAY_MS = 20;
+
+export const clearActiveProposal = (yProposals, ydoc = null) => {
+    if (!yProposals) return;
+    const doClear = () => {
+        const keys = Array.from(yProposals.keys());
+        for (const k of keys) {
+            if (k === 'active' || k.startsWith('chunk_')) {
+                yProposals.delete(k);
+            }
+        }
+    };
+    if (ydoc && typeof ydoc.transact === 'function') {
+        ydoc.transact(doClear);
+    } else {
+        doClear();
+    }
+};
+
+export const getProposalTransferStatus = (yProposals, proposal) => {
+    if (!proposal) return null;
+    if (!proposal.chunked) {
+        return {
+            ready: Boolean(proposal.yjsState),
+            received: proposal.yjsState ? 1 : 0,
+            total: 1
+        };
+    }
+    const total = Number(proposal.totalChunks) || 0;
+    if (!yProposals || total <= 0) {
+        return { ready: false, received: 0, total };
+    }
+    let received = 0;
+    for (let i = 0; i < total; i++) {
+        if (typeof yProposals.get(`chunk_${proposal.id}_${i}`) === 'string') {
+            received++;
+        }
+    }
+    return {
+        ready: received === total,
+        received,
+        total
+    };
+};
+
+export const sendProposalChunked = async ({ yProposals, ydoc = null, proposal, onProgress = null }) => {
+    if (!yProposals || !proposal) {
+        throw new Error('Cannot send proposal: missing proposals map or payload.');
+    }
+
+    // Clear any leftover chunks from previous proposals first
+    const staleKeys = Array.from(yProposals.keys()).filter(k => k.startsWith('chunk_'));
+    if (staleKeys.length > 0) {
+        const clearStale = () => {
+            for (const k of staleKeys) yProposals.delete(k);
+        };
+        if (ydoc && typeof ydoc.transact === 'function') ydoc.transact(clearStale);
+        else clearStale();
+    }
+
+    const rawPayload = JSON.stringify({
+        yjsState: proposal.yjsState,
+        comments: proposal.comments || []
+    });
+
+    const { data, encoding } = await compressStringToBase64(rawPayload);
+    const chunks = [];
+    for (let offset = 0; offset < data.length; offset += PROPOSAL_CHUNK_SIZE) {
+        chunks.push(data.slice(offset, offset + PROPOSAL_CHUNK_SIZE));
+    }
+    if (chunks.length === 0) chunks.push('');
+
+    // IMPORTANT: Write each chunk in its own separate Yjs update so y-webrtc transmits
+    // small <=24 KB DataChannel frames rather than one giant SCTP message.
+    for (let i = 0; i < chunks.length; i++) {
+        yProposals.set(`chunk_${proposal.id}_${i}`, chunks[i]);
+        if (onProgress) onProgress(i + 1, chunks.length);
+        if (i < chunks.length - 1) {
+            await new Promise(resolve => setTimeout(resolve, PROPOSAL_CHUNK_DELAY_MS));
+        }
+    }
+
+    const meta = {
+        id: proposal.id,
+        author: proposal.author,
+        fileName: proposal.fileName,
+        createdAt: proposal.createdAt,
+        status: 'pending',
+        isCrossBaseline: Boolean(proposal.isCrossBaseline),
+        chunked: true,
+        encoding,
+        totalChunks: chunks.length
+    };
+    yProposals.set('active', meta);
+    return meta;
+};
+
+export const reassembleProposalPayload = async (yProposals, proposal) => {
+    if (!proposal) return null;
+    if (!proposal.chunked) {
+        return {
+            yjsState: proposal.yjsState || '',
+            comments: Array.isArray(proposal.comments) ? proposal.comments : []
+        };
+    }
+    const total = Number(proposal.totalChunks) || 0;
+    if (!yProposals || total <= 0) {
+        throw new Error('Proposal data is incomplete.');
+    }
+    const parts = [];
+    for (let i = 0; i < total; i++) {
+        const chunk = yProposals.get(`chunk_${proposal.id}_${i}`);
+        if (typeof chunk !== 'string') {
+            throw new Error(`Missing proposal chunk ${i + 1} of ${total}. Please wait a moment and try again.`);
+        }
+        parts.push(chunk);
+    }
+    const joined = parts.join('');
+    const jsonStr = await decompressBase64ToString(joined, proposal.encoding || 'plain');
+    const decoded = JSON.parse(jsonStr);
+    return {
+        yjsState: decoded?.yjsState || '',
+        comments: Array.isArray(decoded?.comments) ? decoded.comments : []
+    };
+};
+
+export const previewProposalWorkflow = async ({ editor, ydoc, yComments, yProposals = null, proposal, commentsList, setFormattingFlag }) => {
+    if (!editor || !ydoc || !proposal) return null;
+
+    const payload = await reassembleProposalPayload(yProposals, proposal);
+    if (!payload || !payload.yjsState) {
+        throw new Error('Proposal payload is empty or still transferring.');
+    }
 
     const snapshot = {
         editorJson: editor.getJSON(),
@@ -1385,12 +1517,25 @@ export const previewProposalWorkflow = async ({ editor, ydoc, yComments, proposa
     if (!proposal.isCrossBaseline) {
         const yjsModule = await import('https://esm.sh/yjs@13.6.18');
         const Y = yjsModule.default || yjsModule;
-        const update = base64ToUint8Array(proposal.yjsState);
-        Y.applyUpdate(ydoc, update);
+        const fullUpdate = base64ToUint8Array(payload.yjsState);
 
-        if (yComments && proposal.comments && Array.isArray(proposal.comments)) {
+        // Compute minimal diff against Host's current state vector so P2P broadcast stays small
+        let updateToApply = fullUpdate;
+        try {
+            if (typeof Y.diffUpdate === 'function' && typeof Y.encodeStateVector === 'function') {
+                const sv = Y.encodeStateVector(ydoc);
+                const diff = Y.diffUpdate(fullUpdate, sv);
+                if (diff && diff.byteLength > 0 && diff.byteLength < fullUpdate.byteLength) {
+                    updateToApply = diff;
+                }
+            }
+        } catch (_) {}
+
+        Y.applyUpdate(ydoc, updateToApply);
+
+        if (yComments && Array.isArray(payload.comments)) {
             const { mergeCommentsData } = await import('./utils.js');
-            mergeCommentsData(yComments, proposal.comments);
+            mergeCommentsData(yComments, payload.comments);
         }
 
         return snapshot;
@@ -1400,7 +1545,7 @@ export const previewProposalWorkflow = async ({ editor, ydoc, yComments, proposa
     const yjsModule = await import('https://esm.sh/yjs@13.6.18');
     const Y = yjsModule.default || yjsModule;
     const tempYDoc = new Y.Doc();
-    const update = base64ToUint8Array(proposal.yjsState);
+    const update = base64ToUint8Array(payload.yjsState);
     Y.applyUpdate(tempYDoc, update);
 
     const tempEditor = new Editor({
@@ -1437,9 +1582,9 @@ export const previewProposalWorkflow = async ({ editor, ydoc, yComments, proposa
             if (setFormattingFlag) setFormattingFlag(false);
         }
 
-        if (yComments && proposal.comments && Array.isArray(proposal.comments)) {
+        if (yComments && Array.isArray(payload.comments)) {
             const { mergeCommentsData } = await import('./utils.js');
-            mergeCommentsData(yComments, proposal.comments);
+            mergeCommentsData(yComments, payload.comments);
         }
     } finally {
         tempEditor.destroy();

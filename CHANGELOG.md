@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-22
+### Fixed
+- **Large P2P proposal delivery (`>200 KB` JSON files):** compressed proposal payloads with native `gzip` (`CompressionStream` / `DecompressionStream`) and split transfer over `yProposals` into individual 20 KB chunks so WebRTC `RTCDataChannel` SCTP message limits never silently drop large session files.
+- **Minimal CRDT delta on Host preview:** same-baseline P2P previews now apply `Y.diffUpdate` against the Host's state vector so only new edits are broadcast back to peers, and wrapped preview execution in `try/catch` with user-visible error reporting.
+- **Guest proposal UX:** added pre-flight P2P peer check before sending, live chunk transfer progress indicators for both guest and host, a cancel (`✕`) button to withdraw pending outgoing proposals, and full chunk cleanup on accept/reject/cancel.
+
 ## [1.8.0] - 2026-12-22
 ### Added
 - **Document-order comment sorting:** comments in the right panel are now sorted by their position in the transcript by default (with unanchored comments placed at the bottom), plus a header toggle (`↕ By text` / `⏱ By time`) persisted in `localStorage`.

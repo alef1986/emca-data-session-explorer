@@ -3,7 +3,7 @@
  * Zero internal dependencies.
  */
 
-export const APP_VERSION = '1.8.0';
+export const APP_VERSION = '1.8.1';
 
 export const AUTHOR_COLOR_PALETTE = [
     { name: 'amber',   hex: '#d97706', bg: 'rgba(251, 191, 36, 0.28)', activeBg: 'rgba(251, 191, 36, 0.65)', softBg: '#fffbeb', text: '#92400e' },
@@ -171,6 +171,30 @@ export const base64ToUint8Array = (base64) => {
         bytes[i] = binaryString.charCodeAt(i);
     }
     return bytes;
+};
+
+export const compressStringToBase64 = async (str) => {
+    if (typeof CompressionStream === 'undefined' || typeof Blob === 'undefined' || typeof Response === 'undefined') {
+        return { data: str, encoding: 'plain' };
+    }
+    try {
+        const stream = new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'));
+        const buf = await new Response(stream).arrayBuffer();
+        return { data: uint8ArrayToBase64(new Uint8Array(buf)), encoding: 'gzip' };
+    } catch (err) {
+        console.warn('Gzip compression unavailable, falling back to plain:', err);
+        return { data: str, encoding: 'plain' };
+    }
+};
+
+export const decompressBase64ToString = async (data, encoding = 'plain') => {
+    if (encoding !== 'gzip') return data;
+    if (typeof DecompressionStream === 'undefined' || typeof Blob === 'undefined' || typeof Response === 'undefined') {
+        throw new Error('Browser does not support DecompressionStream for gzip.');
+    }
+    const bytes = base64ToUint8Array(data);
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(stream).text();
 };
 
 export const generateId = (prefix = 'id') => {

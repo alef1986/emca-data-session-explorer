@@ -637,20 +637,27 @@
                             >
                             <button 
                                 @click="$refs.proposalFileInput.click()" 
-                                :disabled="!!activeProposal"
+                                :disabled="!!activeProposal || isSendingProposal"
                                 class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border flex items-center gap-1.5 shadow-xs"
-                                :class="activeProposal ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 cursor-pointer'"
+                                :class="(activeProposal || isSendingProposal) ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 cursor-pointer'"
                                 :title="t('propose_edits_hint')"
                             >
                                 <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                                 </svg>
-                                <span>{{ t('propose_edits') }}</span>
+                                <span>{{ isSendingProposal ? t('proposal_sending_progress', { progress: proposalSendProgress }) : t('propose_edits') }}</span>
                             </button>
 
-                            <div v-if="activeProposal" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border bg-amber-50 border-amber-200 text-amber-800 animate-pulse">
-                                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                            <div v-if="activeProposal" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border bg-amber-50 border-amber-200 text-amber-800">
+                                <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
                                 <span>{{ t('proposal_pending_status') }}</span>
+                                <button
+                                    v-if="activeProposal.status !== 'previewing'"
+                                    type="button"
+                                    @click="cancelOutgoingProposal"
+                                    class="ml-1 p-0.5 rounded hover:bg-amber-200 text-amber-700 hover:text-amber-950 transition-colors cursor-pointer"
+                                    :title="t('proposal_cancel_outgoing')"
+                                >✕</button>
                             </div>
                         </div>
                     </div>
@@ -883,13 +890,18 @@
                     <template v-if="activeProposal.status !== 'previewing'">
                         <button 
                             @click="previewProposal" 
-                            class="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+                            :disabled="proposalTransferStatus && !proposalTransferStatus.ready"
+                            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-xs"
+                            :class="(proposalTransferStatus && !proposalTransferStatus.ready) ? 'bg-blue-300 text-white cursor-wait' : 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer'"
                         >
                             <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                             </svg>
-                            <span>{{ t('preview_edits') }}</span>
+                            <span v-if="proposalTransferStatus && !proposalTransferStatus.ready">
+                                {{ t('proposal_receiving_progress', { received: proposalTransferStatus.received, total: proposalTransferStatus.total }) }}
+                            </span>
+                            <span v-else>{{ t('preview_edits') }}</span>
                         </button>
                         <button 
                             @click="rejectProposal" 

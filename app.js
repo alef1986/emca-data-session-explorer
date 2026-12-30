@@ -23,6 +23,7 @@ import {
     parseMergeFileInput, initMergeEditorWorkflow, rebuildMergePreview,
     filterMergeChanges, summarizeMergeChanges, getMergeAuthorsSummary, getAnchoredCommentIds, createMergePreviewEditor,
     saveMergedBaseline as runSaveMergedBaseline, parseProposalFile,
+    sendProposalChunked, getProposalTransferStatus, clearActiveProposal,
     previewProposalWorkflow, rejectProposalWorkflow
 } from './js/merger.js';
 
@@ -278,6 +279,9 @@ createApp({
         let yMeta = null;
         let yProposals = null;
         const activeProposal = ref(null);
+        const proposalTransferStatus = ref(null);
+        const isSendingProposal = ref(false);
+        const proposalSendProgress = ref('');
         const baselineSnapshot = ref(null);
         const proposalAnchoredStats = ref(null);
         const proposalFileInput = ref(null);
@@ -550,10 +554,6 @@ createApp({
         }, { deep: true });
 
         const initRichTextEditor = () => {
-            if (editorResizeObserver) {
-                try { editorResizeObserver.disconnect(); } catch (_) {}
-                editorResizeObserver = null;
-            }
             if (editor) editor.destroy();
             if (editorResizeObserver) {
                 try { editorResizeObserver.disconnect(); } catch (_) {}
@@ -682,6 +682,7 @@ createApp({
                             onProposalsChange: () => {
                                 const act = yProposals.get('active');
                                 activeProposal.value = act || null;
+                                proposalTransferStatus.value = act ? getProposalTransferStatus(yProposals, act) : null;
                                 if (!act && baselineSnapshot.value) baselineSnapshot.value = null;
                             },
                             onMetaChange: () => syncAuthorColorsFromMeta()
@@ -692,7 +693,9 @@ createApp({
                         syncAuthorColorsFromMeta();
 
                         baselineSnapshot.value = null;
-                        activeProposal.value = yProposals.get('active') || null;
+                        const initialProp = yProposals.get('active') || null;
+                        activeProposal.value = initialProp;
+                        proposalTransferStatus.value = initialProp ? getProposalTransferStatus(yProposals, initialProp) : null;
                         updateCommentsFromYjs();
 
                         isSessionStarted.value = true;
@@ -982,6 +985,11 @@ createApp({
         const handleProposalFileChange = async (event) => {
             const file = event.target?.files?.[0];
             if (!file) return;
+            if (sessionMode.value === 'join' && (!provider || connectedPeers.value < 2)) {
+                alert(t.value('proposal_no_peers_error'));
+                event.target.value = '';
+                return;
+            }
             try {
                 const currentTranscriptId = yMeta ? yMeta.get('transcriptId') : null;
                 const proposal = await parseProposalFile(file, {
@@ -991,15 +999,33 @@ createApp({
                 });
                 if (!proposal) return;
                 if (yProposals) {
-                    yProposals.set('active', proposal);
+                    isSendingProposal.value = true;
+                    proposalSendProgress.value = '';
+                    await sendProposalChunked({
+                        yProposals,
+                        ydoc,
+                        proposal,
+                        onProgress: (sent, total) => {
+                            proposalSendProgress.value = `${sent}/${total}`;
+                        }
+                    });
                     alert(t.value('proposal_sent_notice'));
                 }
             } catch (err) {
-                console.error('Failed to parse proposal json:', err);
+                console.error('Failed to parse or send proposal json:', err);
                 alert(err.message || t.value('error_v2_required'));
             } finally {
+                isSendingProposal.value = false;
+                proposalSendProgress.value = '';
                 event.target.value = '';
             }
+        };
+
+        const cancelOutgoingProposal = () => {
+            if (!yProposals) return;
+            clearActiveProposal(yProposals, ydoc);
+            activeProposal.value = null;
+            proposalTransferStatus.value = null;
         };
 
         const updateProposalAnchoredStats = () => {
@@ -1042,32 +1068,44 @@ createApp({
         const previewProposal = async () => {
             if (!editor || !ydoc || !yProposals) return;
             const proposal = yProposals.get('active');
-            if (!proposal || !proposal.yjsState) return;
+            if (!proposal) return;
+            const status = getProposalTransferStatus(yProposals, proposal);
+            if (!status || !status.ready) {
+                alert(t.value('proposal_receiving_wait', { received: status?.received || 0, total: status?.total || 1 }));
+                return;
+            }
 
-            const snapshot = await previewProposalWorkflow({
-                editor,
-                ydoc,
-                yComments,
-                proposal,
-                commentsList: commentsList.value,
-                setFormattingFlag: (val) => { isInternalFormatting = val; }
-            });
-
-            if (snapshot) {
-                baselineSnapshot.value = snapshot;
-                yProposals.set('active', {
-                    ...proposal,
-                    status: 'previewing'
+            try {
+                const snapshot = await previewProposalWorkflow({
+                    editor,
+                    ydoc,
+                    yComments,
+                    yProposals,
+                    proposal,
+                    commentsList: commentsList.value,
+                    setFormattingFlag: (val) => { isInternalFormatting = val; }
                 });
-                nextTick(() => updateProposalAnchoredStats());
+
+                if (snapshot) {
+                    baselineSnapshot.value = snapshot;
+                    yProposals.set('active', {
+                        ...proposal,
+                        status: 'previewing'
+                    });
+                    nextTick(() => updateProposalAnchoredStats());
+                }
+            } catch (err) {
+                console.error('Failed to preview proposal:', err);
+                alert(err.message || t.value('proposal_preview_error'));
             }
         };
 
         const acceptProposal = () => {
             baselineSnapshot.value = null;
             proposalAnchoredStats.value = null;
+            proposalTransferStatus.value = null;
             if (yProposals) {
-                yProposals.delete('active');
+                clearActiveProposal(yProposals, ydoc);
             }
         };
 
@@ -1084,8 +1122,9 @@ createApp({
                 baselineSnapshot.value = null;
             }
             proposalAnchoredStats.value = null;
+            proposalTransferStatus.value = null;
             if (yProposals) {
-                yProposals.delete('active');
+                clearActiveProposal(yProposals, ydoc);
             }
         };
 
@@ -1662,8 +1701,9 @@ createApp({
             commentsList, activeCommentId, selectComment, jumpToCommentInEditor, startEditComment, saveCommentEdit,
             cancelCommentEdit, deleteComment, editingCommentId, editingCommentText, replyInputText, addReply, deleteReply,
             addCommentAtSelection, formatCommentTime, exportJson, exportWord,
-            activeProposal, baselineSnapshot, proposalAnchoredStats, isCommentNew, isReplyNew, proposalFileInput, handleProposalFileChange,
-            previewProposal, acceptProposal, rejectProposal,
+            activeProposal, proposalTransferStatus, isSendingProposal, proposalSendProgress,
+            baselineSnapshot, proposalAnchoredStats, isCommentNew, isReplyNew, proposalFileInput, handleProposalFileChange,
+            cancelOutgoingProposal, previewProposal, acceptProposal, rejectProposal,
             isVideoMode, showVideo, videoRef, videoZoom, videoPan, isPanningVideo,
             togglePiP, onVideoPointerDown, onVideoPointerMove, onVideoPointerUp, resetVideoZoom,
             isTextEditingEnabled, toggleTextEditing, toggleBold, toggleUnderline, isBoldActive, isUnderlineActive,
