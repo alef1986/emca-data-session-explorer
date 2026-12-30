@@ -1313,16 +1313,32 @@
                                     ↳ {{ t('merge_thread_target_hint') }}
                                 </span>
                             </div>
-                            <!-- Цитата выделенного текста -->
+                            <!-- Цитата выделенного текста + номер параграфа / статус привязки -->
                             <div 
-                                v-if="comment.quote" 
-                                @click.stop="jumpToCommentInEditor(comment.id)" 
-                                class="mb-2 p-1.5 pl-2 rounded border-l-2 text-gray-700 italic flex items-center justify-between group cursor-pointer transition-colors"
-                                :style="{ backgroundColor: getResolvedAuthorColor(comment.author).softBg, borderLeftColor: getResolvedAuthorColor(comment.author).hex }"
-                                :title="t('jump_to_text')"
+                                v-if="comment.quote || getCommentLineLabel(comment.id) || isCommentUnanchored(comment.id)" 
+                                @click.stop="handleCommentQuoteClick(comment)" 
+                                class="mb-2 p-1.5 pl-2 rounded border-l-2 text-gray-700 italic flex items-center justify-between gap-1.5 group transition-colors"
+                                :class="isCommentUnanchored(comment.id) ? 'cursor-default' : 'cursor-pointer'"
+                                :style="isCommentUnanchored(comment.id)
+                                    ? { backgroundColor: '#f3f4f6', borderLeftColor: '#9ca3af' }
+                                    : { backgroundColor: getResolvedAuthorColor(comment.author).softBg, borderLeftColor: getResolvedAuthorColor(comment.author).hex }"
+                                :title="isCommentUnanchored(comment.id) ? t('comment_unanchored_hint') : t('jump_to_text')"
                             >
-                                <span class="truncate text-[11px] font-mono">“{{ comment.quote }}”</span>
-                                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 shrink-0 ml-1 transition-opacity" :style="{ color: getResolvedAuthorColor(comment.author).hex }" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                                    <span
+                                        v-if="getCommentLineLabel(comment.id)"
+                                        class="not-italic font-mono text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 border leading-none"
+                                        :style="{ backgroundColor: '#ffffffcc', color: getResolvedAuthorColor(comment.author).text, borderColor: getResolvedAuthorColor(comment.author).hex + '44' }"
+                                        :title="t('comment_paragraph_hint')"
+                                    >{{ getCommentLineLabel(comment.id) }}</span>
+                                    <span
+                                        v-else-if="isCommentUnanchored(comment.id)"
+                                        class="not-italic font-sans text-[10px] font-medium px-1.5 py-0.5 rounded shrink-0 bg-gray-200/80 text-gray-600 border border-gray-300/80 leading-none"
+                                        :title="t('comment_unanchored_hint')"
+                                    >{{ t('comment_unanchored_badge') }}</span>
+                                    <span v-if="comment.quote" class="truncate text-[11px] font-mono">“{{ comment.quote }}”</span>
+                                </div>
+                                <svg v-if="!isCommentUnanchored(comment.id)" xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 shrink-0 transition-opacity" :style="{ color: getResolvedAuthorColor(comment.author).hex }" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
                                 </svg>
                             </div>

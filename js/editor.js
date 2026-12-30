@@ -313,17 +313,42 @@ export const getCommentPositionsMap = (editorOrDoc) => {
     const doc = editorOrDoc?.state?.doc || editorOrDoc;
     if (!doc || typeof doc.descendants !== 'function') return positions;
 
+    let paragraphCount = 0;
+    let currentParagraphNum = null;
+    let currentParagraphEnd = -1;
+
     doc.descendants((node, pos) => {
+        if (node.type?.name === 'paragraph') {
+            paragraphCount++;
+            currentParagraphNum = paragraphCount;
+            currentParagraphEnd = pos + node.nodeSize;
+            return;
+        }
         if (!node.isText || !node.marks || node.marks.length === 0) return;
         const endPos = pos + node.nodeSize;
+        const lineNum = (pos < currentParagraphEnd) ? currentParagraphNum : null;
+
         for (const m of node.marks) {
             if (m.type.name === 'comment' && m.attrs?.commentId) {
                 const cId = m.attrs.commentId;
                 if (!positions[cId]) {
-                    positions[cId] = { from: pos, to: endPos };
+                    positions[cId] = {
+                        from: pos,
+                        to: endPos,
+                        startLine: lineNum,
+                        endLine: lineNum
+                    };
                 } else {
                     if (pos < positions[cId].from) positions[cId].from = pos;
                     if (endPos > positions[cId].to) positions[cId].to = endPos;
+                    if (lineNum != null) {
+                        if (positions[cId].startLine == null || lineNum < positions[cId].startLine) {
+                            positions[cId].startLine = lineNum;
+                        }
+                        if (positions[cId].endLine == null || lineNum > positions[cId].endLine) {
+                            positions[cId].endLine = lineNum;
+                        }
+                    }
                 }
             }
         }

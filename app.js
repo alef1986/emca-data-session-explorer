@@ -140,7 +140,22 @@ createApp({
             commentSortMode.value = commentSortMode.value === 'document' ? 'time' : 'document';
         };
         const commentPositions = ref({});
+        const isEditorDocReady = ref(false);
         let lastCommentPositionsKey = '';
+
+        const getCommentLineLabel = (commentId) => {
+            const pos = commentPositions.value?.[commentId];
+            if (!pos || pos.startLine == null) return '';
+            if (pos.endLine != null && pos.endLine !== pos.startLine) {
+                return `¶ ${pos.startLine}–${pos.endLine}`;
+            }
+            return `¶ ${pos.startLine}`;
+        };
+
+        const isCommentUnanchored = (commentId) => {
+            if (!isEditorDocReady.value) return false;
+            return !commentPositions.value?.[commentId];
+        };
         const mergingSourceCommentId = ref(null);
         const editingCommentId = ref(null);
         const editingCommentText = ref('');
@@ -459,6 +474,7 @@ createApp({
 
         const refreshCommentPositions = () => {
             if (!editor || editor.isDestroyed) return;
+            isEditorDocReady.value = Boolean(editor.state?.doc && editor.state.doc.content.size > 2);
             const nextMap = getCommentPositionsMap(editor);
             const key = JSON.stringify(nextMap);
             if (key !== lastCommentPositionsKey) {
@@ -517,7 +533,9 @@ createApp({
                     const author = (c.author || 'Anonymous').trim() || 'Anonymous';
                     const palette = getResolvedAuthorColor(author);
                     const snippet = (c.text || '').trim() || (c.quote || '').trim();
-                    const tooltip = snippet ? `${author}: ${snippet.slice(0, 100)}` : author;
+                    const lineLabel = getCommentLineLabel(c.id);
+                    const authorHeader = lineLabel ? `${author} [${lineLabel}]` : author;
+                    const tooltip = snippet ? `${authorHeader}: ${snippet.slice(0, 100)}` : authorHeader;
 
                     markers.push({
                         id: c.id,
@@ -915,6 +933,19 @@ createApp({
                 return;
             }
             selectComment(comment.id);
+        };
+
+        const handleCommentQuoteClick = (comment) => {
+            if (!comment || !comment.id) return;
+            if (mergingSourceCommentId.value) {
+                handleCommentCardClick(comment);
+                return;
+            }
+            if (isCommentUnanchored(comment.id)) {
+                selectComment(comment.id, { scrollToEditor: false });
+                return;
+            }
+            jumpToCommentInEditor(comment.id);
         };
 
         const startEditComment = (comment) => {
@@ -1719,6 +1750,7 @@ createApp({
             appVersion, authorColorPalette, getResolvedAuthorColor, hasCustomAuthorColor,
             colorPickerAuthor, toggleAuthorColorPicker, setAuthorColorOverride, resetAuthorColorOverride,
             commentAuthorFilter, commentSortMode, toggleCommentSortMode, commentAuthorsList, discussionCommentsCount, filteredCommentsList,
+            getCommentLineLabel, isCommentUnanchored, handleCommentQuoteClick,
             mergingSourceCommentId, mergingSourceComment, startMergeCommentThread, cancelMergeCommentThread, executeMergeCommentThread, handleCommentCardClick,
             transcriptScrollRef, minimapMarkers, minimapLanes, jumpFromMinimap,
             playbackRate, playbackRateOptions, applyPlaybackRate, stepPlaybackRate, resetPlaybackRate

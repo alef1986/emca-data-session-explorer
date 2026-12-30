@@ -217,7 +217,10 @@ export const dictionary = {
         proposal_receiving_progress: 'Загрузка ({received}/{total})...',
         proposal_receiving_wait: 'Данные правок ещё загружаются ({received}/{total}). Подождите пару секунд.',
         proposal_cancel_outgoing: 'Отменить отправку правок',
-        proposal_preview_error: 'Не удалось применить предпросмотр правок.'
+        proposal_preview_error: 'Не удалось применить предпросмотр правок.',
+        comment_paragraph_hint: 'Номер параграфа в транскрипте',
+        comment_unanchored_badge: 'без привязки',
+        comment_unanchored_hint: 'Этот комментарий не привязан к фрагменту текста в текущем транскрипте'
     },
     en: {
         start_subtitle: 'Select session mode',
@@ -437,7 +440,10 @@ export const dictionary = {
         proposal_receiving_progress: 'Receiving ({received}/{total})...',
         proposal_receiving_wait: 'Proposal data is still transferring ({received}/{total}). Please wait a moment.',
         proposal_cancel_outgoing: 'Cancel outgoing proposal',
-        proposal_preview_error: 'Failed to preview proposed edits.'
+        proposal_preview_error: 'Failed to preview proposed edits.',
+        comment_paragraph_hint: 'Paragraph number in transcript',
+        comment_unanchored_badge: 'unanchored',
+        comment_unanchored_hint: 'This comment is not anchored to any text span in the current transcript'
     }
 };
 

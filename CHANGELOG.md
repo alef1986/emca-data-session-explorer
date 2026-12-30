@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-30
+### Added
+- **Paragraph numbers on comment cards & minimap tooltips:** each comment's quote bar now displays a live `¶ N` (or `¶ N–M` for multi-paragraph spans) badge synced dynamically with ProseMirror line numbering, and minimap hover tooltips include `[¶ N]`.
+- **Unanchored comment badge:** comments that lack an active text mark in the current transcript display a subtle grey `unanchored` (`без привязки`) badge instead of a dead jump link.
+
 ## [1.8.1] - 2026-12-22
 ### Fixed
 - **Large P2P proposal delivery (`>200 KB` JSON files):** compressed proposal payloads with native `gzip` (`CompressionStream` / `DecompressionStream`) and split transfer over `yProposals` into individual 20 KB chunks so WebRTC `RTCDataChannel` SCTP message limits never silently drop large session files.
